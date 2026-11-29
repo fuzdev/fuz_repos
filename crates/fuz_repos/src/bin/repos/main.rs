@@ -668,14 +668,8 @@ fn render_timings(t: &Timings<'_>) -> String {
     let ms = |d: Duration| format!("{}ms", d.as_millis());
     let fetched = run.entries.iter().any(|e| !e.fetch.is_zero());
     let phase = if fetched { "fetch + probe" } else { "probe" };
-    let scan = run
-        .scan
-        .map(|d| format!(" · scan {}", ms(d)))
-        .unwrap_or_default();
-    let act = run
-        .act
-        .map(|d| format!(" · act {}", ms(d)))
-        .unwrap_or_default();
+    let scan = run.scan.map_or_default(|d| format!(" · scan {}", ms(d)));
+    let act = run.act.map_or_default(|d| format!(" · act {}", ms(d)));
     let mut out = format!(
         "timings   load {} · {phase} {} (jobs {}){act}{scan} · render {} · total {}\n",
         ms(run.load),

@@ -77,10 +77,7 @@ fn the_callers_agent_worktrees_hold_but_the_one_the_tool_runs_in() {
         let e = find_entry(&run.entries, "app");
         assert_eq!(
             busy_by_checkout(e),
-            [
-                (path(&w1), vec![caller.clone()]),
-                (path(&w2), vec![caller.clone()]),
-            ],
+            [(path(&w1), vec![caller.clone()]), (path(&w2), vec![caller]),],
             "{cwd:?}"
         );
         // its subagents' worktrees aren't where it works itself

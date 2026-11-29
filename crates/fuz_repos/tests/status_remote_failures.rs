@@ -310,7 +310,7 @@ fn an_entry_without_an_origin_url_is_not_fetched() {
         assert!(
             e.needs_human.contains(&NeedsHuman::OriginMismatch {
                 origin,
-                expected: expected.clone(),
+                expected,
                 fix,
             }),
             "{key}: {:?}",

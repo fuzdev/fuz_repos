@@ -1941,14 +1941,12 @@ fn unexpected_output(message: String) -> ProbeError {
 
 /// The commits in `<commondir>/shallow`; empty for a full clone.
 pub fn read_shallow_roots(common_dir: &Path) -> HashSet<String> {
-    read_regular(&common_dir.join("shallow"))
-        .map(|s| {
-            s.lines()
-                .filter(|l| !l.is_empty())
-                .map(str::to_owned)
-                .collect()
-        })
-        .unwrap_or_default()
+    read_regular(&common_dir.join("shallow")).map_or_default(|s| {
+        s.lines()
+            .filter(|l| !l.is_empty())
+            .map(str::to_owned)
+            .collect()
+    })
 }
 
 /// An operation stopped mid-way, from its marker in the checkout's git dir,

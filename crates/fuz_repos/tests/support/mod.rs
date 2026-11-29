@@ -1258,9 +1258,7 @@ pub fn write(dir: &Path, path: &str, content: &str) {
 
 /// A log file's lines; none when it doesn't exist.
 fn read_lines(path: &Path) -> Vec<String> {
-    std::fs::read_to_string(path)
-        .map(|s| s.lines().map(str::to_owned).collect())
-        .unwrap_or_default()
+    std::fs::read_to_string(path).map_or_default(|s| s.lines().map(str::to_owned).collect())
 }
 
 /// Writes an executable file, creating parents — from a child process, so

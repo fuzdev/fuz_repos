@@ -45,8 +45,7 @@ pub fn render_brief(e: &EntryStatus, c: &Checkout, view: View<'_>) -> Option<Str
         let upstream = b.upstream.as_deref().unwrap_or("origin");
         let fetched = e
             .fetched_at
-            .map(|at| format!(" (fetched {} ago)", view.age(at)))
-            .unwrap_or_default();
+            .map_or_default(|at| format!(" (fetched {} ago)", view.age(at)));
         match b.relation {
             Relation::Behind { commits } => {
                 items.push(format!("{commits} behind {upstream}{fetched}"));
@@ -195,8 +194,7 @@ fn checkout_line(c: &Checkout, view: View<'_>) -> String {
     };
     let op = c
         .in_progress
-        .map(|op| format!(" · {} in progress", op.label()))
-        .unwrap_or_default();
+        .map_or_default(|op| format!(" · {} in progress", op.label()));
     let mark = match (c.primary, c.linked, c.locked) {
         (true, _, false) => "",
         (true, _, true) => " (locked)",
@@ -221,8 +219,7 @@ fn unprobed_line(status: &UnprobedWorktreeStatus, view: View<'_>) -> String {
     let head = unprobed_head_label(u.head.as_ref());
     let op = u
         .in_progress
-        .map(|op| format!(" · {} in progress", op.label()))
-        .unwrap_or_default();
+        .map_or_default(|op| format!(" · {} in progress", op.label()));
     let busy = busy_note(&status.busy, view);
     format!(
         "{} (worktree, {why}{locked}){head}{op}{busy}",

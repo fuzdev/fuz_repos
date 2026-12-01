@@ -2,7 +2,6 @@
 //! command's targets select.
 
 use std::collections::HashSet;
-use std::convert::Infallible;
 use std::path::{Path, PathBuf};
 
 use fuz_git::{CallOptions, Git, GitError, VersionError};
@@ -135,7 +134,7 @@ pub fn find_registry(
             discovered: false,
         }
     } else {
-        let Ok(found) = discover_registry(cwd, None, git, |_| Ok::<_, Infallible>(Some(())));
+        let Ok(found) = discover_registry(cwd, None, git, |_| Ok::<_, !>(Some(())));
         found
             .map(|(location, ())| location)
             .ok_or_else(|| Error::RegistryNotFound {

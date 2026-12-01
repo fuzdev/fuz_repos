@@ -300,7 +300,7 @@ fn discover_all(
     let mut offered = Vec::new();
     let Ok(found) = discover_registry(start, bound, git, |c| {
         offered.push((c.kind, c.dir.to_owned()));
-        Ok::<_, Infallible>(Some(()))
+        Ok::<_, !>(Some(()))
     });
     (offered, found.map(|(f, ())| f.root))
 }
@@ -460,7 +460,7 @@ fn the_hook_vets_each_candidate_and_a_skip_walks_on() {
         let mut offered = Vec::new();
         let Ok(found) = discover_registry(&meta, None, &git, |c| {
             offered.push((c.kind, c.dir.to_owned()));
-            Ok::<_, Infallible>((!skip.contains(&(c.kind, c.dir))).then_some(offered.len()))
+            Ok::<_, !>((!skip.contains(&(c.kind, c.dir))).then_some(offered.len()))
         });
         (offered, found.map(|(f, token)| (f.root, token)))
     };
@@ -775,9 +775,7 @@ fn entry_holding_root_names_the_entry_whose_checkout_holds_the_root() {
     let es = entries(&["app", "meta"]);
     let git = Git::new();
 
-    let Ok(found) = discover_registry(&meta.join(".git"), None, &git, |_| {
-        Ok::<_, Infallible>(Some(()))
-    });
+    let Ok(found) = discover_registry(&meta.join(".git"), None, &git, |_| Ok::<_, !>(Some(())));
     let (found, ()) = found.unwrap();
     assert_eq!(found.root, meta);
     let named = |root: &Path, es: &[Entry], bound: Option<&Bound>| {

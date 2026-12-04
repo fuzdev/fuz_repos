@@ -141,10 +141,10 @@ export const task: Task<Args> = {
 		const existing_json = existsSync(outfile_json) ? await readFile(outfile_json, 'utf8') : '';
 		const json_changed = existing_json !== json_contents;
 		if (json_changed) {
-			log.info(`writing changes to ${print_path(outfile_json)}`);
+			log.info(`writing changes to ${print_path(outfile_json, cwd())}`);
 			await writeFile(outfile_json, json_contents);
 		} else {
-			log.info(`no changes to ${print_path(outfile_json)}`);
+			log.info(`no changes to ${print_path(outfile_json, cwd())}`);
 		}
 
 		// Generate repos.ts that imports from repos.json
@@ -165,9 +165,9 @@ export const task: Task<Args> = {
 		const formatted_ts = format_file(ts_contents, { filepath: outfile_ts });
 		const existing_ts = existsSync(outfile_ts) ? await readFile(outfile_ts, 'utf8') : '';
 		if (existing_ts === formatted_ts) {
-			log.info(`no changes to ${print_path(outfile_ts)}`);
+			log.info(`no changes to ${print_path(outfile_ts, cwd())}`);
 		} else {
-			log.info(`writing changes to ${print_path(outfile_ts)}`);
+			log.info(`writing changes to ${print_path(outfile_ts, cwd())}`);
 			await writeFile(outfile_ts, formatted_ts);
 		}
 

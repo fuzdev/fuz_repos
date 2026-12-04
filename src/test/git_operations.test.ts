@@ -72,6 +72,7 @@ describe('git_commit', () => {
 		const { git } = create_fake_git({
 			kind: 'signaled',
 			signal: 'SIGKILL',
+			signal_number: 9,
 			stdout: '',
 			stderr: '',
 			truncated: true

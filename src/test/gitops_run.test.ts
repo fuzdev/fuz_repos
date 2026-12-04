@@ -364,6 +364,7 @@ describe('gitops_run_in_shell', () => {
 		const { sh } = create_fake_sh({
 			kind: 'signaled',
 			signal: 'SIGKILL',
+			signal_number: 9,
 			stdout,
 			stderr: 'err',
 			truncated: true
@@ -380,6 +381,7 @@ describe('gitops_run_in_shell', () => {
 		const { sh } = create_fake_sh({
 			kind: 'signaled',
 			signal: 'SIGKILL',
+			signal_number: 9,
 			stdout: '',
 			stderr: 'é'.repeat(LIMIT / 2),
 			truncated: true
@@ -392,6 +394,7 @@ describe('gitops_run_in_shell', () => {
 		const { sh } = create_fake_sh({
 			kind: 'signaled',
 			signal: 'SIGKILL',
+			signal_number: 9,
 			...OUTPUT,
 			truncated: true
 		});
@@ -410,6 +413,7 @@ describe('gitops_run_in_shell', () => {
 		const { sh } = create_fake_sh({
 			kind: 'signaled',
 			signal: 'SIGKILL',
+			signal_number: 9,
 			...OUTPUT,
 			truncated: false
 		});
@@ -431,6 +435,7 @@ describe('gitops_run_in_shell', () => {
 		const { sh } = create_fake_sh({
 			kind: 'signaled',
 			signal: 'SIGTERM',
+			signal_number: 15,
 			...OUTPUT,
 			truncated: true
 		});

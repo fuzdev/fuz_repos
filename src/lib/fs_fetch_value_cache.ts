@@ -1,6 +1,7 @@
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { paths } from '@fuzdev/gro/paths.ts';
+import { create_paths } from '@fuzdev/gro/paths.ts';
+import { cwd } from '@fuzdev/gro/cwd.ts';
 import { format_file } from '@fuzdev/gro/format_file.ts';
 import {
 	deserialize_cache,
@@ -35,7 +36,7 @@ export interface FetchCache {
  */
 export const create_fs_fetch_value_cache = async (
 	name: string,
-	dir = join(paths.build, 'fetch')
+	dir = join(create_paths(cwd()).build, 'fetch')
 ): Promise<FetchCache> => {
 	const data_path = join(dir, name + '.json');
 	let data: FetchValueCache;

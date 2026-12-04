@@ -102,9 +102,9 @@
 //!
 //! Everything else at a `.git` is passed over, and the walk goes on. Git
 //! passes over a `.git` it can't look up (a dir it can't search, a symlink
-//! loop) or that's no dir or regular file, and stops with an error at a
-//! gitfile it can't read, over its 1 MiB limit, or not starting `gitdir: `,
-//! or naming no git dir — so no session commits through any of them. A
+//! loop, which git 2.56 stops at instead) or that's no dir or regular
+//! file, and stops with an error at a gitfile it can't read, over its 1 MiB
+//! limit, or not starting `gitdir: `, or naming no git dir — so no session commits through any of them. A
 //! gitfile is read exactly as git reads it (`gitdir::read_gitfile`), so
 //! every gitfile git follows is followed. A git dir the probe doesn't know
 //! is passed over as the prefix scoping passes over repos it doesn't know

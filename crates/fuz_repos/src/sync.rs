@@ -148,11 +148,13 @@
 //!   config key of the same meaning, which a git without it ignores); the
 //!   branch must still hold the classified commit after, and one that
 //!   doesn't, with nothing printed, fails the action saying git moved it —
-//!   its checkout then reads changed, a person's to look at. A replay keeps
-//!   a commit whose change the upstream already has as an empty commit,
-//!   where `git rebase` drops it: one that came out empty though its
-//!   original wasn't stops the rebase (`AlreadyUpstream`), the tool making
-//!   neither choice. Objects a stopped replay wrote are unreachable, git's
+//!   its checkout then reads changed, a person's to look at. A commit
+//!   whose change the upstream already has comes out of a replay empty
+//!   (git 2.56 and later drop it, as `git rebase` does): one that came out
+//!   empty or was dropped, though its original wasn't empty, stops the
+//!   rebase (`AlreadyUpstream`), the tool making neither choice. A dropped
+//!   one is found by the authors and messages a replay keeps, in order.
+//!   Objects a stopped replay wrote are unreachable, git's
 //!   to collect. A replay signs nothing, whatever `commit.gpgSign` says.
 //!
 //!   The move, for a branch no checkout has, is `git update-ref --no-deref

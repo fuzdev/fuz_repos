@@ -634,8 +634,9 @@ pub enum RebaseRefusal {
     Conflicts,
     /// The local-only commit `commit` changes nothing on top of the
     /// upstream: its change is there already (cherry-picked, or merged
-    /// another way). A replay keeps it as an empty commit where `git
-    /// rebase` drops it, and the tool makes neither choice.
+    /// another way). A replay keeps it as an empty commit, or from git
+    /// 2.56 drops it as `git rebase` does, and the tool makes neither
+    /// choice.
     AlreadyUpstream { commit: String },
 }
 

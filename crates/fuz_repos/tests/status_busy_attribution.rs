@@ -288,13 +288,14 @@ fn a_dot_git_git_cannot_use_is_passed_over() {
         for dir in [&garbage, &oversize, &nowhere, &through_loop] {
             assert!(git_stops_at(&ws, dir), "{}", dir.display());
         }
-        // and one it passes over: the loop itself
+        // and the loop itself, which git passes over, or from git 2.56
+        // stops at too: the walk passes over it either way
         let dirs = [&garbage, &oversize, &nowhere, &looped, &through_loop];
         if parent == &moved {
-            assert_eq!(
-                ws.git(&looped, &["rev-parse", "--absolute-git-dir"]),
-                path(&git_dir)
-            );
+            let out = ws.git_output(&looped, &["rev-parse", "--absolute-git-dir"]);
+            if out.status.success() {
+                assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), path(&git_dir));
+            }
             // the moved worktree's `.git` above them is the walk's
             for dir in dirs {
                 assert_feat_busy(&ws, dir, &wt, 2);

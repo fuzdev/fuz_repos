@@ -20,7 +20,8 @@ fn missing_and_not_a_repo() {
     ws.declare_repo("dangling", "dangling", "");
     std::fs::create_dir(ws.dir("empty")).unwrap();
     support::write(&ws.dir("copy"), "src/lib.rs", "// copied, not cloned\n");
-    // a `.git` file pointing nowhere: git's own message says why
+    // a `.git` file pointing nowhere: git's own message says why, naming
+    // the target, or the gitfile from git 2.56
     support::write(&ws.dir("dangling"), ".git", "gitdir: /nowhere\n");
     assert!(!ws.dir("gone").exists());
     assert!(!ws.dir("copy").join(".git").exists());
@@ -54,7 +55,9 @@ fn missing_and_not_a_repo() {
         panic!("{:?}", dangling.needs_human)
     };
     assert!(
-        detail.contains("not a git repository") && detail.contains("/nowhere"),
+        (detail.contains("not a git repository") && detail.contains("/nowhere"))
+            || (detail.contains("gitfile does not point to a valid repository")
+                && detail.contains("dangling/.git")),
         "{detail}"
     );
 }

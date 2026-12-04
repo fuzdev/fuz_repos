@@ -411,6 +411,13 @@ const fn follows_tags(
     follow_tags && syncs_owned(entry) && !shallow && config.origin_tag_opt.is_none()
 }
 
+/// Whether a clone of `entry` takes origin's tags, as a clone made by hand
+/// does: an owned entry not pinned and not shallow, the ones sync's fetch
+/// follows tags for after.
+pub const fn clone_takes_tags(entry: &Entry) -> bool {
+    syncs_owned(entry) && !entry.shallow
+}
+
 /// Whether the entry is owned and not pinned: fetched on every fetching
 /// run, and the only kind sync may push.
 const fn syncs_owned(entry: &Entry) -> bool {

@@ -312,8 +312,23 @@ fn a_remote_nested_under_origin_is_not_pruned_away() {
     for name in ["app", "control"] {
         let repo = ws.owned_repo(name, &[]);
         ws.upstream_commit(name, "main");
-        // a remote named `origin/fork`: its refs land under origin's
-        ws.git(&repo, &["remote", "add", "origin/fork", &fork_url]);
+        // a remote named `origin/fork`: its refs land under origin's. Set
+        // in config, as `git remote add` refuses the name from git 2.56
+        // (a subset of `origin`'s)
+        ws.git(&repo, &["config", "remote.origin/fork.url", &fork_url]);
+        ws.git(
+            &repo,
+            &[
+                "config",
+                "remote.origin/fork.fetch",
+                "+refs/heads/*:refs/remotes/origin/fork/*",
+            ],
+        );
+        // and no `HEAD` of its own, which a fetch from git 2.48 writes
+        ws.git(
+            &repo,
+            &["config", "remote.origin/fork.followRemoteHEAD", "never"],
+        );
         ws.git(&repo, &["fetch", "-q", "origin/fork"]);
     }
     let nested = |repo: &Path| {

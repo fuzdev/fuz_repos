@@ -118,7 +118,8 @@ and `busy.rs` and `sessions.rs` (busy detection) says how):
 - never creates a commit of new content, a tag, or a changeset: a rebase's
   replayed commits are new objects with the changes, messages, authors, and
   author dates of the ones they replace, and the tags `repos sync`'s fetch
-  creates are origin's, missing locally — it never moves or deletes a tag
+  and an owned entry's clone create are origin's, missing locally — it
+  never moves or deletes a tag
 - never force-pushes: a push is a fast-forward of exactly the tip the fetch
   saw, under a lease, and sends no tags or push options; a remote branch is
   created only by the user's `repos push --new-branch`, refused in an agent's

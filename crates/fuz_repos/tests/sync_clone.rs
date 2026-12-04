@@ -161,7 +161,8 @@ fn an_owned_entry_is_cloned_over_ssh_on_its_branch() {
         "{:?}",
         ws.ssh_log()
     );
-    // exactly: on dev, every branch mapped, no tag
+    // exactly: on dev, every branch mapped, origin's tag, as a clone made
+    // by hand takes
     let mut want: BTreeMap<String, String> = BTreeMap::new();
     want.insert("HEAD".into(), "refs/heads/dev".into());
     want.insert("refs/heads/dev".into(), dev);
@@ -173,6 +174,7 @@ fn an_owned_entry_is_cloned_over_ssh_on_its_branch() {
         "refs/remotes/origin/HEAD".into(),
         heads["refs/heads/main"].clone(),
     );
+    want.insert("refs/tags/v1".into(), heads["refs/heads/main"].clone());
     assert_eq!(ws.refs(&app), want);
     assert_eq!(
         local_config(&ws, &app),
@@ -207,15 +209,41 @@ fn an_owned_entry_is_cloned_over_ssh_on_its_branch() {
     // a clone writes no `FETCH_HEAD`: its own reflog entry dates it
     assert!(!app.join(".git/FETCH_HEAD").exists());
     assert_eq!(e.fetched_at, Some(ws.clone_reflog_time(&app)));
-    // no tags, as no fetch but sync's brings any
-    assert!(!ws.has_ref(&app, "refs/tags/v1"));
-    // a second sync has nothing to clone, and fetches it instead, following
-    // tags: no `tagOpt` is left to stop it, nor the user's own fetch
+    // a second sync has nothing to clone, and fetches it instead, with no
+    // tag left to follow
     let run = ws.sync();
     assert_eq!(outcomes(&run, "app").clone, None);
     assert_eq!(outcomes(&run, "app").fetch, FetchOutcome::Fetched);
-    assert_eq!(outcomes(&run, "app").tags, ["v1"]);
+    assert!(outcomes(&run, "app").tags.is_empty());
     assert!(ws.has_ref(&app, "refs/tags/v1"));
+}
+
+#[test]
+fn a_third_party_reference_is_cloned_on_its_branch_without_tags() {
+    let mut ws = FixtureWorkspace::new();
+    ws.remote("lib", &[]);
+    ws.upstream_commit("lib", "dev");
+    let up = ws.upstream("lib");
+    ws.git(&up, &["tag", "v1"]);
+    ws.git(&up, &["push", "-q", "origin", "v1"]);
+    ws.declare_reference("lib", THIRD_PARTY, "lib", "branch = \"dev\"");
+    ws.serve_https();
+    ws.write_registry();
+    assert!(ws.has_ref(&ws.bare("lib"), "refs/tags/v1"));
+
+    let run = ws.sync();
+
+    let lib = ws.dir("lib");
+    assert!(matches!(cloned(&run, "lib"), CloneOutcome::Cloned { .. }));
+    ws.assert_head(&lib, Some("dev"));
+    // no tag, though from git 2.56 a `--branch` clone fetches them all, and
+    // no `tagOpt`: the user's own fetch follows tags
+    assert!(!ws.has_ref(&lib, "refs/tags/v1"));
+    assert!(
+        !ws.git_output(&lib, &["config", "remote.origin.tagOpt"])
+            .status
+            .success()
+    );
 }
 
 #[test]

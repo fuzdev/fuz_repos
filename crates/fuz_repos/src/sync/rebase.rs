@@ -336,9 +336,10 @@ impl Step<'_> {
     }
 
     /// The first of the local-only commits (`onto..from`, oldest first)
-    /// whose replay (`onto..to`) changes nothing though the original
-    /// changed something: its change is in the upstream already, and
-    /// replay kept it as an empty commit. `None` when none is.
+    /// whose change is in the upstream already: one git 2.56 and later
+    /// dropped from the replay (`onto..to`), or an older git kept as an
+    /// empty commit though the original changed something. `None` when
+    /// none is.
     fn already_upstream(
         &self,
         dir: &Path,
@@ -349,11 +350,7 @@ impl Step<'_> {
         let originals = self.chain(dir, &format!("{onto}..{from}"))?;
         let replayed = self.chain(dir, &format!("{onto}..{to}"))?;
         if originals.len() != replayed.len() {
-            return Err(format!(
-                "git replay made {} commits of {}",
-                replayed.len(),
-                originals.len()
-            ));
+            return self.dropped(dir, &originals, &replayed).map(Some);
         }
         for (original, new) in originals.iter().zip(&replayed) {
             let [parent] = &new.parents[..] else {
@@ -373,6 +370,57 @@ impl Step<'_> {
             }
         }
         Ok(None)
+    }
+
+    /// The first of `originals` the replay dropped, as git 2.56 and later
+    /// drop a commit that comes out empty though its original wasn't.
+    /// Replayed commits keep their originals' authors and messages, in
+    /// order, so an original whose author and message aren't the next
+    /// replayed commit's is one dropped. A replay that doesn't read that
+    /// way — a replayed commit left over, or an empty original dropped —
+    /// fails the action.
+    fn dropped(&self, dir: &Path, originals: &[Link], replayed: &[Link]) -> Result<String, String> {
+        let mismatch = || {
+            format!(
+                "git replay made {} commits of {}",
+                replayed.len(),
+                originals.len()
+            )
+        };
+        let mut next = replayed.iter().peekable();
+        let mut first = None;
+        for original in originals {
+            let key = self.authored(dir, &original.commit)?;
+            if let Some(new) = next.peek()
+                && self.authored(dir, &new.commit)? == key
+            {
+                next.next();
+                continue;
+            }
+            let was_empty = match &original.parents[..] {
+                [parent] => original.tree == self.tree_of(dir, originals, parent)?,
+                _ => false,
+            };
+            if was_empty {
+                return Err(mismatch());
+            }
+            first.get_or_insert_with(|| original.commit.clone());
+        }
+        match first {
+            Some(commit) if next.peek().is_none() => Ok(commit),
+            _ => Err(mismatch()),
+        }
+    }
+
+    /// What a replay keeps of `commit`: its author line and message.
+    fn authored(&self, dir: &Path, commit: &str) -> Result<String, String> {
+        let raw = self.output_string(dir, &["cat-file", "commit", commit], self.opts)?;
+        let (header, message) = raw.split_once("\n\n").unwrap_or((&raw, ""));
+        let author = header
+            .lines()
+            .find(|l| l.starts_with("author "))
+            .ok_or_else(|| format!("commit {commit} has no author"))?;
+        Ok(format!("{author}\n\n{message}"))
     }
 
     /// The tree of `commit`: its link's when `chain` holds it, else as git

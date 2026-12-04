@@ -232,7 +232,9 @@ never deletes one, whatever `fetch.pruneTags` says. A repo whose
 `--tags` would fetch every tag and fail the whole fetch on one that differs
 locally. The sync report's `tags` names those it created, the text summary
 counts them (`tag app +2`, named under `--verbose`). `status --fetch` and
-`push` fetch no tags, and third-party references get none.
+`push` fetch no tags, and third-party references get none. A clone of an
+owned entry, not pinned and not shallow, takes origin's tags as any clone
+does ([clones](#cloning-missing-entries)).
 
 **Failures.** Each failed fetch gets a kind (`ref_gone`, `unreachable`,
 `repo_not_found`, `timed_out`, …, else `failed` with git's line).
@@ -667,9 +669,12 @@ dir.
 **The recipe.** Owned entries clone over SSH, third-party ones over HTTPS,
 each allowed that transport alone; on the entry's `branch` (`--branch`, else
 the remote's default), `--depth 1` when `shallow`, cone-mode `sparse` with
-`--filter=blob:none`, with `--no-tags` and no submodules or hooks — the
-`tagOpt` that records is then unset, so the next `sync`'s fetch (and the
-user's own `git fetch`) there follows tags as in any clone. A `sparse` path is checked at parse: plain
+`--filter=blob:none`, with no submodules or hooks. An owned entry, not
+pinned and not shallow, takes origin's tags as any clone does, the entries
+`sync`'s fetch follows tags for; any other clone is `--no-tags` — the
+`tagOpt` that records is then unset, so the user's own `git fetch` there
+follows tags, and the tags a git 2.56 `--branch` clone fetches regardless
+are deleted before the clone is placed. A `sparse` path is checked at parse: plain
 relative directory names, no globs.
 
 **Placement.** The clone is made in a temp dir beside the entry's

@@ -5,7 +5,7 @@
 //! `git clone`:
 //!
 //! ```text
-//! git -c transfer.bundleURI=false clone --quiet --no-tags
+//! git -c transfer.bundleURI=false clone --quiet [--no-tags]
 //!     --no-recurse-submodules --origin=origin [--branch=<b>] [--depth=1]
 //!     [--filter=blob:none --sparse] --end-of-options <url> <temp>
 //! ```
@@ -30,12 +30,15 @@
 //!   fetching only the blobs those need, so the whole tree is never
 //!   materialized. Both calls may fetch missing objects on demand
 //!   (`CallOptions::lazy_fetch`), from origin, over the same transport.
-//! - **`--no-tags`**: the clone brings none; `sync`'s next fetch of an
-//!   owned entry creates them. Git records that as
-//!   `remote.origin.tagOpt=--no-tags`, which the clone then unsets, in the
-//!   temp dir before it's placed, so that fetch, and the user's `git
-//!   fetch` there, follows tags as in any clone made by hand (a publish's
-//!   tags, a pin aligned to a tag).
+//! - **Tags** come with the clone of an owned entry, not pinned and not
+//!   shallow (`clone_takes_tags`), as with any clone made by hand: the
+//!   entries `sync`'s fetch follows tags for. Any other clone is
+//!   `--no-tags` and brings none. Git records that as
+//!   `remote.origin.tagOpt=--no-tags`, which the clone then unsets, so the
+//!   user's own `git fetch` there follows tags (a pin aligned to a tag);
+//!   and from git 2.56 a `--branch` clone fetches every tag regardless (the
+//!   branch might name one), so the tags it wrote are deleted. Both happen
+//!   in the temp dir, before it's placed: no tag of the user's is touched.
 //! - **Never submodules** (`--no-recurse-submodules`), and no bundle URIs a
 //!   server advertises (`transfer.bundleURI=false`, for this call only).
 //! - **No hooks run.** The runner's `core.hooksPath=/dev/null` reaches the
@@ -77,7 +80,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use fuz_git::{CallOptions, Git, GitError, NetworkOptions};
 
 use crate::classify::Refresh;
-use crate::probe::{ProbeContext, Probed, RepoFetches, probe};
+use crate::probe::{ProbeContext, Probed, RepoFetches, clone_takes_tags, probe};
 use crate::registry::{Entry, RegistryDirs};
 use crate::remote::{RefspecContext, RemoteFailure};
 use crate::report::{CloneOutcome, CloneSyncHold};
@@ -92,12 +95,11 @@ use crate::state::{CloneRecipe, Head};
 pub const CLONE_TIMEOUT: Duration = Duration::from_mins(30);
 
 /// The flags before the recipe's own (the module doc says why each).
-const CLONE_ARGS: [&str; 7] = [
+const CLONE_ARGS: [&str; 6] = [
     "-c",
     "transfer.bundleURI=false",
     "clone",
     "--quiet",
-    "--no-tags",
     "--no-recurse-submodules",
     "--origin=origin",
 ];
@@ -163,8 +165,9 @@ impl Cloner<'_> {
         self.read_back(entry, recipe, &target)
     }
 
-    /// Runs the recipe's clone into `temp`, then its sparse checkout, then
-    /// unsets the `tagOpt` the clone's `--no-tags` recorded.
+    /// Runs the recipe's clone into `temp`, then its sparse checkout, then,
+    /// for a clone that takes no tags, unsets the `tagOpt` its `--no-tags`
+    /// recorded and deletes any tag it wrote anyway.
     fn clone_into(
         &self,
         entry: &Entry,
@@ -194,7 +197,11 @@ impl Cloner<'_> {
             refuse_implicit_bare: false,
         };
         let branch = recipe.branch.as_ref().map(|b| format!("--branch={b}"));
+        let tags = clone_takes_tags(entry);
         let mut args = CLONE_ARGS.to_vec();
+        if !tags {
+            args.push("--no-tags");
+        }
         args.extend(branch.as_deref());
         if recipe.shallow {
             args.push("--depth=1");
@@ -215,6 +222,15 @@ impl Cloner<'_> {
                 )
                 .map_err(clone_failed)?;
         }
+        if !tags {
+            self.untagged(temp)?;
+        }
+        Ok(())
+    }
+
+    /// Leaves a `--no-tags` clone in `temp` as one: its `tagOpt` unset, and
+    /// no tag, which a git 2.56 or later `--branch` clone fetches anyway.
+    fn untagged(&self, temp: &Path) -> Result<(), CloneOutcome> {
         let local = CallOptions {
             ceiling: Some(self.root),
             ..CallOptions::default()
@@ -228,6 +244,27 @@ impl Cloner<'_> {
             .map_err(|e| CloneOutcome::Failed {
                 message: format!("can't unset remote.origin.tagOpt in the clone: {e}"),
             })?;
+        let failed = |e: GitError| CloneOutcome::Failed {
+            message: format!("can't delete the tags the clone fetched: {e}"),
+        };
+        let tags = self
+            .git
+            .output(
+                temp,
+                &["for-each-ref", "--format=delete %(refname)", "refs/tags/"],
+                local,
+            )
+            .map_err(failed)?;
+        if tags.is_empty() {
+            return Ok(());
+        }
+        let delete = CallOptions {
+            stdin: Some(&tags),
+            ..local
+        };
+        self.git
+            .output(temp, &["update-ref", "--stdin"], delete)
+            .map_err(failed)?;
         Ok(())
     }
 

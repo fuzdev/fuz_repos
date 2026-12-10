@@ -8,8 +8,12 @@ import {
 	to_dependency_version_changes
 } from './changeset_generator.ts';
 import { needs_update, to_updated_range, type VersionStrategy } from './version_utils.ts';
-import type { GitOperations, FsOperations } from './operations.ts';
-import { default_git_operations, default_fs_operations } from './operations_defaults.ts';
+import type { GitOperations, FsOperations, NpmOperations } from './operations.ts';
+import {
+	default_git_operations,
+	default_fs_operations,
+	default_npm_operations
+} from './operations_defaults.ts';
 
 export interface UpdatePackageJsonOptions {
 	strategy?: VersionStrategy;
@@ -21,6 +25,7 @@ export interface UpdatePackageJsonOptions {
 	log?: Logger;
 	git_ops?: GitOperations;
 	fs_ops?: FsOperations;
+	npm_ops?: NpmOperations;
 }
 
 const DEPENDENCY_SECTIONS = ['dependencies', 'devDependencies', 'peerDependencies'] as const;
@@ -40,10 +45,14 @@ const to_json_indent = (content: string): string => /^([ \t]+)\S/m.exec(content)
  *    dev dependency moves in one commit
  * 2. Writes updated `package.json` in the indentation it was read with, so the
  *    rewrite moves only the ranges (npm also takes its lockfile's indentation from it)
- * 3. With `changeset`, writes the dependent's one auto-changeset for its prod/peer
+ * 3. Brings an existing `package-lock.json` in line (`NpmOperations.update_lockfile`),
+ *    so the commit passes `npm ci` and `gro publish`'s install check; on failure it
+ *    restores `package.json`, leaving the repo as it found it
+ * 4. With `changeset`, writes the dependent's one auto-changeset for its prod/peer
  *    updates, merging into it when an earlier rewrite wrote it
  *    (`write_dependency_updates_changeset`)
- * 4. Commits both `package.json` and changeset, the message naming each updated version
+ * 5. Commits `package.json`, the lockfile when it changed, and the changeset, the message
+ *    naming each updated version
  *
  * Each range keeps its existing prefix, else takes the strategy's (`to_updated_range`).
  * When no entry's value changes — every range already names its version — it writes,
@@ -51,7 +60,7 @@ const to_json_indent = (content: string): string => /^([ \t]+)\S/m.exec(content)
  *
  * @param repo - the dependent
  * @param updates - its dependency updates, all naming `repo` as the dependent
- * @throws {Error} if file operations or git operations fail, or if nothing changes for a
+ * @throws {Error} if file, npm, or git operations fail, or if nothing changes for a
  *   republishing dependent (`changeset`), whose changeset would go missing
  */
 export const update_package_json = async (
@@ -64,7 +73,8 @@ export const update_package_json = async (
 		changeset = false,
 		log,
 		git_ops = default_git_operations,
-		fs_ops = default_fs_operations
+		fs_ops = default_fs_operations,
+		npm_ops = default_npm_operations
 	} = options;
 	if (updates.length === 0) return;
 	const versions: Map<string, string> = new Map(
@@ -119,6 +129,40 @@ export const update_package_json = async (
 
 	const staged: Array<string> = [];
 
+	// the lockfile follows the ranges into the same commit
+	const lockfile_path = join(repo.repo_dir, 'package-lock.json');
+	const lockfile_before = await fs_ops.readFile({ path: lockfile_path, encoding: 'utf8' });
+	if (!lockfile_before.ok && lockfile_before.kind !== 'not_found') {
+		throw new Error(`Failed to read package-lock.json: ${lockfile_before.message}`);
+	}
+	if (lockfile_before.ok) {
+		const lockfile_result = await npm_ops.update_lockfile({ cwd: repo.repo_dir });
+		if (!lockfile_result.ok) {
+			const restored = await fs_ops.writeFile({
+				path: package_json_path,
+				content: content_result.value
+			});
+			throw new Error(
+				`Failed to update package-lock.json, so package.json is restored: ${lockfile_result.message}` +
+					(restored.ok ? '' : ` (restoring it failed too: ${restored.message})`)
+			);
+		}
+		const lockfile_after = await fs_ops.readFile({ path: lockfile_path, encoding: 'utf8' });
+		if (!lockfile_after.ok) {
+			throw new Error(`Failed to read package-lock.json: ${lockfile_after.message}`);
+		}
+		if (lockfile_after.value !== lockfile_before.value) {
+			const add_lockfile_result = await git_ops.add({
+				files: 'package-lock.json',
+				cwd: repo.repo_dir
+			});
+			if (!add_lockfile_result.ok) {
+				throw new Error(`Failed to stage package-lock.json: ${add_lockfile_result.message}`);
+			}
+			staged.push('package-lock.json');
+		}
+	}
+
 	if (changeset) {
 		const dependency_updates = to_dependency_version_changes(updates);
 		if (dependency_updates.length > 0) {
@@ -136,7 +180,7 @@ export const update_package_json = async (
 		}
 	}
 
-	// Commit the changes (including both package.json and changeset)
+	// Commit the changes (package.json, the lockfile when it moved, and the changeset)
 	const add_pkg_result = await git_ops.add({ files: 'package.json', cwd: repo.repo_dir });
 	if (!add_pkg_result.ok) {
 		throw new Error(`Failed to stage package.json: ${add_pkg_result.message}`);

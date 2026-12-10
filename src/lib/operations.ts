@@ -138,8 +138,8 @@ export interface ReposOperations {
 }
 
 /**
- * Registry operations: whether a version is out, and waiting for one to
- * propagate. npm's own config picks the registry, so a scope pointed elsewhere
+ * npm operations: whether a version is out, waiting for one to propagate,
+ * and updating a repo's lockfile. npm's own config picks the registry, so a scope pointed elsewhere
  * is read there.
  */
 export interface NpmOperations {
@@ -163,6 +163,13 @@ export interface NpmOperations {
 		wait_options?: WaitOptions;
 		log?: Logger;
 	}) => Promise<Result<object, { message: string }>>;
+
+	/**
+	 * Brings the lockfile in `cwd` in line with its `package.json`
+	 * (`npm install --package-lock-only`), touching nothing else: no
+	 * `node_modules`, no install scripts, links kept.
+	 */
+	update_lockfile: (options: { cwd: string }) => Promise<Result<object, { message: string }>>;
 }
 
 /**

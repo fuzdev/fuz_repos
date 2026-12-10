@@ -52,8 +52,10 @@ is safe to run any time:
 3. **Rewrite.** For each dependency that is **released** — nothing left to
    publish, and the registry shows its current version — it moves the ranges
    of every dependent that still trails it, one commit per dependent
-   (`update dependencies: <name> <version>`). A dependent that republishes
-   gets its auto-changeset in the same commit. Only under `--wetrun`; without
+   (`update dependencies: <name> <version>`), its `package-lock.json` brought
+   in line by `npm install --package-lock-only` in the same commit, so the
+   commit passes `npm ci` and `gro publish`'s install check. A dependent that
+   republishes gets its auto-changeset in that commit too. Only under `--wetrun`; without
    it the step says what it would write and changes nothing.
 4. **Name the wave.** It prints the commands for the packages to publish now —
    the plan's first wave, less any held — with a line that runs them all, and

@@ -205,12 +205,13 @@ export const create_mock_git_ops = (overrides: Partial<GitOperations> = {}): Git
 });
 
 /**
- * Creates mock NpmOperations for testing: every version is on the registry
- * and every wait succeeds.
+ * Creates mock NpmOperations for testing: every version is on the registry,
+ * and every wait and lockfile update succeeds.
  */
 export const create_mock_npm_ops = (overrides: Partial<NpmOperations> = {}): NpmOperations => ({
 	view_version: async () => ({ ok: true, value: 'listed' }),
 	wait_for_package: async () => ({ ok: true }),
+	update_lockfile: async () => ({ ok: true }),
 	...overrides
 });
 

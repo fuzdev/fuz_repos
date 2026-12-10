@@ -175,6 +175,27 @@ export const create_npm_operations = (to_npm: () => SpawnProgram): NpmOperations
 			} catch (error) {
 				return { ok: false, message: String(error) };
 			}
+		},
+
+		update_lockfile: async (options) => {
+			try {
+				const spawned = await to_npm().out(
+					['install', '--package-lock-only', '--no-audit', '--no-fund'],
+					await to_call_options(options.cwd)
+				);
+				if (spawn_result_is_ok(spawned)) return { ok: true };
+				// npm leads with its warnings; the error line says what failed
+				const lines = spawned.stderr.split('\n').map((l) => l.trim());
+				const reason = lines.find((l) => l.startsWith('npm error')) ?? lines.find((l) => l);
+				return {
+					ok: false,
+					message:
+						`\`npm install --package-lock-only\` failed (${to_spawn_result_message(spawned)})` +
+						(reason ? `: ${reason}` : '')
+				};
+			} catch (error) {
+				return { ok: false, message: String(error) };
+			}
 		}
 	};
 };

@@ -65,7 +65,7 @@ diverged.
 | nothing in git | **observe** | `repos status` (local refs), `repos status --brief`; `gitops_analyze`, `gitops_plan`, `gitops_validate`, `gitops_sync --check`, `gitops_run` with read-only commands |
 | remote-tracking refs only, plus the objects, `FETCH_HEAD`, and shallow boundary a fetch writes | **observe** (refreshed) | `repos status --fetch`; the fetch that starts `repos push` and `gitops_release` (without `--wetrun`, all it writes), and `gitops_sync`'s fetch before it writes its host's site data |
 | local branches, working trees, new clones, the commit objects a rebase replays, and tags origin has that are missing locally | **converge** | `repos sync` (its fetch, which also creates the missing tags git's auto-follow brings and never moves or deletes one; fast-forwards, shallow moves, a diverged registry branch's local-only commits replayed onto its fetched upstream, clones of missing entries, references refreshed when named or under `--references`); `repos push` only rebases, and only the branch checked out at a target when it diverged and that checkout is clean; it never fast-forwards, moves, or clones |
-| local commits: dependency-range rewrites and their auto-changesets | **rewrite** | `gitops_release --wetrun`, in ready repos only: one commit per dependent of `package.json` and its `.changeset/dependency-updates.md`, on the branch it's on |
+| local commits: dependency-range rewrites and their auto-changesets | **rewrite** | `gitops_release --wetrun`, in ready repos only: one commit per dependent of `package.json`, its `package-lock.json` (`npm install --package-lock-only`, which runs no install scripts and leaves `node_modules` alone), and its `.changeset/dependency-updates.md`, on the branch it's on |
 | remote branches, under policy | **gateway** | `repos push`, and the push step of `repos sync` (a rebased branch's included, under either): fast-forwards only, under a lease, to the registry's SSH URL, owned entries only, no tags or force; a new remote branch is `repos push --new-branch`, the user's |
 | releases: npm, git commits and tags, deploys | **publish** | `gro publish` and `gro deploy`, run by the user in the repos `gitops_release` names — the user's |
 
@@ -482,8 +482,8 @@ a branch other than `main`): gro checks out the branch, pulls, installs
 yet), runs `gro check` against the rewritten ranges, commits the release,
 builds, runs `changeset publish` (npm's 2FA prompt, and the tag), and pushes
 the commit and tag — with the
-step's rewrite commits under it. fuz_repos installs, builds, and publishes
-nothing itself.
+step's rewrite commits under it. fuz_repos builds and publishes nothing
+itself; its only npm write is the lockfile each rewrite commits.
 
 **Machine-readable stdout**: under `--format json` or `markdown` without
 `--outfile` (`gitops_analyze`, `gitops_plan`; `gitops_run --format json`), each

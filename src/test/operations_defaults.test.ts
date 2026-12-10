@@ -76,3 +76,22 @@ describe('create_npm_operations view_version', () => {
 		assert.include(result.message, 'ENOTFOUND');
 	});
 });
+
+describe('create_npm_operations update_lockfile', () => {
+	test('runs `npm install --package-lock-only` without the audit and fund noise', async () => {
+		const { npm, calls } = create_fake_npm({ code: 0 });
+		const result = await create_npm_operations(() => npm).update_lockfile({ cwd: '.' });
+		assert.deepEqual(result, { ok: true });
+		assert.deepEqual(calls, [['install', '--package-lock-only', '--no-audit', '--no-fund']]);
+	});
+
+	test('fails naming the exit and the first error line, past the warnings', async () => {
+		const { npm } = create_fake_npm({
+			code: 1,
+			stderr: 'npm warn config something\nnpm error code ETARGET\nnpm error more\n'
+		});
+		const result = await create_npm_operations(() => npm).update_lockfile({ cwd: '.' });
+		assert.ok(!result.ok);
+		assert.match(result.message, /failed .*: npm error code ETARGET$/);
+	});
+});

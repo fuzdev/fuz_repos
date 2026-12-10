@@ -46,8 +46,13 @@ const create_world = (
 	const files: Map<string, string> = new Map();
 	const dir_of = (name: string): string => `/test/${name}`;
 	const package_json_path = (name: string): string => join(dir_of(name), 'package.json');
+	const lockfile_path = (name: string): string => join(dir_of(name), 'package-lock.json');
+	/** A stand-in lockfile: the ranges npm resolved it from. */
+	const to_lockfile = (pkg: PackageJsonData): string =>
+		JSON.stringify([pkg.dependencies, pkg.peerDependencies, pkg.devDependencies]);
 	for (const pkg of packages) {
 		files.set(package_json_path(pkg.name), JSON.stringify(pkg, null, '\t'));
+		files.set(lockfile_path(pkg.name), to_lockfile(pkg));
 	}
 	for (const [name, bump] of Object.entries(changesets)) {
 		files.set(
@@ -144,7 +149,12 @@ const create_world = (
 						: 'unknown'
 			}),
 			wait_for_package: async ({ pkg, version }) =>
-				registry.has(`${pkg}@${version}`) ? { ok: true } : { ok: false, message: 'timed out' }
+				registry.has(`${pkg}@${version}`) ? { ok: true } : { ok: false, message: 'timed out' },
+			update_lockfile: async ({ cwd }) => {
+				const name = packages.find((p) => dir_of(p.name) === cwd)!.name;
+				files.set(lockfile_path(name), to_lockfile(read_package(name)));
+				return { ok: true };
+			}
 		},
 		git_ops: create_mock_git_ops({
 			commit: async ({ message, files: committed, cwd }) => {
@@ -293,6 +303,27 @@ describe('run_gitops_release', () => {
 		assert.deepEqual(step.rewritten, ['ui']);
 		assert.ok(world.files.has('/test/ui/.changeset/dependency-updates.md'));
 		assert.deepEqual(step.state.publish_now, ['ui']);
+	});
+
+	test('commits each rewrite with its lockfile, private and dev-only dependents included', async () => {
+		const world = create_cascade();
+		await world.step();
+		world.publish('core');
+		await world.step();
+		world.publish('ui');
+		await world.step();
+		const rewrite_commits = world.commits.filter((c) =>
+			c.message.startsWith('update dependencies')
+		);
+		assert.deepEqual(rewrite_commits.map((c) => c.cwd).sort(), [
+			'/test/app',
+			'/test/docs',
+			'/test/site',
+			'/test/ui'
+		]);
+		for (const commit of rewrite_commits) {
+			assert.include(commit.files, 'package-lock.json', commit.cwd);
+		}
 	});
 
 	test('without --wetrun it writes and commits nothing', async () => {

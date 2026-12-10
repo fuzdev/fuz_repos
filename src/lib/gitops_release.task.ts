@@ -82,7 +82,8 @@ export type Args = s.Infer<typeof Args>;
  * One step of a release, derived from observed state each time it runs:
  * fetches the repos, asks the registry which current versions are out, plans
  * the rest (`generate_publishing_plan`), rewrites the ranges of dependents
- * whose dependencies are released (with `--wetrun`), and names the wave to
+ * whose dependencies are released, each committed with its lockfile (with
+ * `--wetrun`), and names the wave to
  * publish now. Publishing stays yours — `gro publish` in each repo it names,
  * inside one 2FA window — and running it again picks up from there.
  *
@@ -238,7 +239,8 @@ export const run_gitops_release = async (
 					changeset: rewrite.changeset,
 					log,
 					git_ops: d.git_ops,
-					fs_ops: d.fs_ops
+					fs_ops: d.fs_ops,
+					npm_ops: d.npm_ops
 				});
 				rewritten.push(rewrite.name);
 			} catch (error) {

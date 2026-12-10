@@ -1,8 +1,14 @@
 import { assert, describe, test } from 'vitest';
+import { assert_rejects } from '@fuzdev/fuz_util/testing.ts';
 import { join } from 'node:path';
 
 import { update_package_json } from '#lib/dependency_updater.ts';
-import { create_mock_repo, create_mock_git_ops, create_mock_fs_ops } from './test_helpers.ts';
+import {
+	create_mock_repo,
+	create_mock_git_ops,
+	create_mock_fs_ops,
+	create_mock_npm_ops
+} from './test_helpers.ts';
 import type { GitOperations } from '#lib/operations.ts';
 import type { LocalRepo } from '#lib/local_repo.ts';
 import type { DependencyUpdate } from '#lib/publishing_plan.ts';
@@ -684,5 +690,95 @@ describe('dependency_updater', () => {
 			assert.strictEqual(fs.get(package_json_path), content);
 			assert.strictEqual(git_ops.commits.length, 0);
 		});
+	});
+});
+
+describe('update_package_json lockfile', () => {
+	const setup = (lockfile: string | null) => {
+		const repo = create_mock_repo({
+			name: '@test/a',
+			version: '0.1.0',
+			peer_deps: { '@test/dep': '>=0.1.0' }
+		});
+		const fs_ops = create_mock_fs_ops();
+		const package_json_path = join(repo.repo_dir, 'package.json');
+		const original = JSON.stringify(
+			{ name: '@test/a', version: '0.1.0', peerDependencies: { '@test/dep': '>=0.1.0' } },
+			null,
+			'\t'
+		);
+		fs_ops.set(package_json_path, original);
+		const lockfile_path = join(repo.repo_dir, 'package-lock.json');
+		if (lockfile !== null) fs_ops.set(lockfile_path, lockfile);
+		const git_ops = create_trackable_git_ops();
+		const lockfile_updates: Array<string> = [];
+		const updates = to_updates(repo, new Map([['@test/dep', '0.2.0']]));
+		return {
+			repo,
+			fs_ops,
+			package_json_path,
+			original,
+			lockfile_path,
+			git_ops,
+			lockfile_updates,
+			updates
+		};
+	};
+
+	test('commits the lockfile with package.json when it moves', async () => {
+		const { repo, fs_ops, lockfile_path, git_ops, lockfile_updates, updates } = setup('old');
+		const npm_ops = create_mock_npm_ops({
+			update_lockfile: async ({ cwd }) => {
+				lockfile_updates.push(cwd);
+				fs_ops.set(lockfile_path, 'new');
+				return { ok: true };
+			}
+		});
+		await update_package_json(repo, updates, { git_ops, fs_ops, npm_ops });
+		assert.deepEqual(lockfile_updates, [repo.repo_dir]);
+		assert.strictEqual(git_ops.commits.length, 1);
+		assert.deepEqual(git_ops.committed_files[0]!.slice().sort(), [
+			'package-lock.json',
+			'package.json'
+		]);
+	});
+
+	test('leaves an unchanged lockfile out of the commit', async () => {
+		const { repo, fs_ops, git_ops, lockfile_updates, updates } = setup('same');
+		const npm_ops = create_mock_npm_ops({
+			update_lockfile: async ({ cwd }) => {
+				lockfile_updates.push(cwd);
+				return { ok: true };
+			}
+		});
+		await update_package_json(repo, updates, { git_ops, fs_ops, npm_ops });
+		assert.deepEqual(lockfile_updates, [repo.repo_dir]);
+		assert.deepEqual(git_ops.committed_files, [['package.json']]);
+	});
+
+	test('a repo without a lockfile updates none', async () => {
+		const { repo, fs_ops, git_ops, lockfile_updates, updates } = setup(null);
+		const npm_ops = create_mock_npm_ops({
+			update_lockfile: async ({ cwd }) => {
+				lockfile_updates.push(cwd);
+				return { ok: true };
+			}
+		});
+		await update_package_json(repo, updates, { git_ops, fs_ops, npm_ops });
+		assert.deepEqual(lockfile_updates, []);
+		assert.deepEqual(git_ops.committed_files, [['package.json']]);
+	});
+
+	test('a failed lockfile update restores package.json and commits nothing', async () => {
+		const { repo, fs_ops, package_json_path, original, git_ops, updates } = setup('old');
+		const npm_ops = create_mock_npm_ops({
+			update_lockfile: async () => ({ ok: false, message: 'npm error code ETARGET' })
+		});
+		await assert_rejects(
+			() => update_package_json(repo, updates, { git_ops, fs_ops, npm_ops }),
+			/package.json is restored: npm error code ETARGET/
+		);
+		assert.strictEqual(fs_ops.get(package_json_path), original);
+		assert.deepEqual(git_ops.commits, []);
 	});
 });

@@ -169,8 +169,9 @@ export type LocalRepoLoadOptions = {
  * 1. Loads `library_json`, with the module analysis or without it (`modules`)
  * 2. Creates `Library` and extracts dependency maps
  *
- * A repo with no `package.json` but a Rust `Cargo.toml` loads as a
- * dashboard-only `cargo` repo instead.
+ * A repo with a Rust `Cargo.toml` and no `package.json`, or only a private,
+ * versionless one (a development root), loads as a dashboard-only `cargo`
+ * repo instead.
  *
  * @throws {TaskError} if the `package.json` or the analysis fails
  */
@@ -180,11 +181,15 @@ export const local_repo_load = async (
 	const { local_repo_path, log } = options;
 	const { entry, repo_dir, repo_name } = local_repo_path;
 
-	// A repo with no `package.json` but a Rust `Cargo.toml` isn't an npm package and can't be
-	// analyzed as a library. Load it as a dashboard-only `cargo` repo (CI, PRs, identity) that
-	// publishing/analysis skips. Anything else falls through to the npm loader below, whose
-	// error covers a genuinely missing or unreadable manifest.
-	if (!existsSync(join(repo_dir, 'package.json')) && existsSync(join(repo_dir, 'Cargo.toml'))) {
+	// A Rust repo whose `package.json` is absent, or only a private dev root with no `version`
+	// (tsv's), isn't an npm package and can't be analyzed as a library. Load it as a
+	// dashboard-only `cargo` repo (CI, PRs, identity) that publishing/analysis skips. Anything
+	// else falls through to the npm loader below, whose error covers a genuinely missing,
+	// unreadable, or versionless manifest.
+	if (
+		existsSync(join(repo_dir, 'Cargo.toml')) &&
+		(await package_json_is_absent_or_dev_root(repo_dir))
+	) {
 		return local_repo_load_cargo({ local_repo_path });
 	}
 
@@ -223,6 +228,25 @@ export const local_repo_load = async (
 	}
 
 	return local_repo;
+};
+
+/**
+ * Whether a repo has no `package.json`, or one that's `private` with no
+ * `version`: a development root that never publishes. An unreadable or
+ * malformed manifest is neither, so the npm loader reports it.
+ */
+const package_json_is_absent_or_dev_root = async (repo_dir: string): Promise<boolean> => {
+	const package_json_path = join(repo_dir, 'package.json');
+	if (!existsSync(package_json_path)) return true;
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(await readFile(package_json_path, 'utf8'));
+	} catch {
+		return false;
+	}
+	if (typeof parsed !== 'object' || parsed === null) return false;
+	const { private: is_private, version } = parsed as Record<string, unknown>;
+	return is_private === true && version === undefined;
 };
 
 /**

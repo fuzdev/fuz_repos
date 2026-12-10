@@ -78,6 +78,52 @@ describe('local_repo_load', () => {
 		}
 	});
 
+	test('loads a Cargo.toml beside a private, versionless package.json (a dev root) as a cargo repo', async () => {
+		const dir = mkdtempSync(join(tmpdir(), 'gitops-cargo-'));
+		try {
+			writeFileSync(join(dir, 'Cargo.toml'), '[workspace.package]\nversion = "0.9.0"\n');
+			writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'dev-root', private: true }));
+
+			const repo = await local_repo_load({
+				local_repo_path: temp_local_repo_path(dir),
+				modules: false
+			});
+
+			assert.strictEqual(repo.kind, 'cargo');
+			assert.strictEqual(repo_is_npm(repo), false);
+			assert.strictEqual(repo.library.name, 'rust-repo');
+			assert.strictEqual(repo.package_json.version, '0.9.0');
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	test('a versioned package.json beside a Cargo.toml stays an npm repo', async () => {
+		const dir = mkdtempSync(join(tmpdir(), 'gitops-cargo-'));
+		try {
+			writeFileSync(join(dir, 'Cargo.toml'), '[workspace.package]\nversion = "0.9.0"\n');
+			writeFileSync(
+				join(dir, 'package.json'),
+				JSON.stringify({
+					name: '@test/both',
+					version: '0.1.0',
+					private: true,
+					repository: 'https://github.com/test/both'
+				})
+			);
+
+			const repo = await local_repo_load({
+				local_repo_path: temp_local_repo_path(dir),
+				modules: false
+			});
+
+			assert.strictEqual(repo.kind, 'npm');
+			assert.strictEqual(repo.package_json.version, '0.1.0');
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
 	test('a repo with neither package.json nor Cargo.toml still fails as a metadata-load error', async () => {
 		const dir = mkdtempSync(join(tmpdir(), 'gitops-empty-'));
 		try {
@@ -142,7 +188,7 @@ describe('local_repo_load without modules', () => {
 		}
 	});
 
-	test('fails a package.json without a version as a metadata-load error', async () => {
+	test('fails a package.json without a version and no Cargo.toml as a metadata-load error', async () => {
 		const dir = mkdtempSync(join(tmpdir(), 'gitops-npm-'));
 		try {
 			write_npm_repo(dir, { name: '@test/npm_repo', repository: 'https://github.com/test/x' });

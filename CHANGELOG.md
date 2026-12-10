@@ -1,5 +1,22 @@
 # @fuzdev/fuz_repos
 
+## 0.98.0
+
+### Minor Changes
+
+- Update dependencies (BREAKING CHANGES) ([1a75624](https://github.com/fuzdev/fuz_repos/commit/1a75624))
+  
+  Breaking dependency changes:
+  - @fuzdev/fuz_util: 0.83.0 → 0.87.0 (minor)
+  - @fuzdev/fuz_css: 0.83.0 → 0.85.0 (minor)
+  - @fuzdev/gro: 0.239.0 → 0.242.0 (minor)
+  - @fuzdev/fuz_ui: 0.231.0 → 0.242.0 (minor)
+- **breaking** feat: each `gitops_release --wetrun` rewrite commits its dependent's `package-lock.json` too, brought in line by `npm install --package-lock-only` (no install scripts, `node_modules` untouched), since a lockfile trailing its `package.json` fails `npm ci` and `gro publish`; a failed lockfile update restores `package.json` and fails that rewrite. `NpmOperations` takes `update_lockfile`, so an implementation of it must add one ([60cc910](https://github.com/fuzdev/fuz_repos/commit/60cc910))
+
+### Patch Changes
+
+- fix: load a Rust repo whose `package.json` is a private, versionless dev root as a dashboard-only `cargo` repo, instead of failing the whole load ([9b5ed83](https://github.com/fuzdev/fuz_repos/commit/9b5ed83))
+
 ## 0.97.0
 
 ### Minor Changes

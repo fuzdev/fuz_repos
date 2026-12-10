@@ -1,7 +1,7 @@
 {
   "name": "@fuzdev/fuz_repos",
   "version": "0.97.0",
-  "description": "a tool for managing many repos",
+  "description": "tool for managing many repos",
   "glyph": "🪄",
   "logo": "logo.svg",
   "logo_alt": "a friendly blue spider facing you",

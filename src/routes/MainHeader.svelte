@@ -14,5 +14,5 @@
 			label="a friendly blue spider facing you"
 		/>
 	</div>
-	<p class="text-align:center">a tool for managing many repos 🪄</p>
+	<p class="text-align:center">tool for managing many repos 🪄</p>
 </header>

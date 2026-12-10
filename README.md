@@ -2,7 +2,7 @@
 
 [<img src="/static/logo.svg" alt="a friendly blue spider facing you" align="right" width="192" height="192">](https://repos.fuz.dev/)
 
-> a tool for managing many repos 🪄 [repos.fuz.dev](https://repos.fuz.dev/)
+> tool for managing many repos 🪄 [repos.fuz.dev](https://repos.fuz.dev/)
 
 fuz_repos is an alternative to the monorepo pattern that more loosely couples repos:
 

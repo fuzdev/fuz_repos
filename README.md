@@ -20,6 +20,9 @@ With fuz_repos you can:
 - publish metadata about your collections of repos to the web for other users and tools
 - publish multiple interdependent packages in dependency order with automatic dependency updates
 
+fuz_repos is part of the [Fuz stack](https://www.fuz.dev/stack)
+([intro post](https://www.fuz.dev/blog/1-fuz-is-a-free-software-stack-for-human-agency), [@fuzdev](https://github.com/fuzdev)).
+
 ## Scope
 
 fuz_repos runs **deterministic, config-driven operations over a declared set

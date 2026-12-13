@@ -51,7 +51,7 @@ const UnixSeconds = meta(Count, { description: 'a time in unix seconds' });
 // --- sessions ---
 
 /** Where a live Claude Code session was recorded. */
-export const ReposSessionSource = s.one_of(['session_file', 'roster_worker']);
+export const ReposSessionSource = s.literals(['session_file', 'roster_worker']);
 export type ReposSessionSource = s.Infer<typeof ReposSessionSource>;
 
 /** A live Claude Code session: its process, and where it works. */
@@ -65,7 +65,7 @@ export const ReposSession = s.object({
 export type ReposSession = s.Infer<typeof ReposSession>;
 
 /** Why busy detection can't vouch for every live session. */
-export const ReposUnavailable = s.variant('kind', [
+export const ReposUnavailable = s.tagged_union('kind', [
 	s.object({ kind: s.literal('home_unknown') }),
 	s.object({ kind: s.literal('relative_config_dir'), path: s.string }),
 	s.object({ kind: s.literal('unreadable'), path: s.string, error: s.string }),
@@ -80,7 +80,7 @@ export const ReposUnavailable = s.variant('kind', [
 export type ReposUnavailable = s.Infer<typeof ReposUnavailable>;
 
 /** Busy detection as the report carries it. */
-export const ReposSessions = s.variant('kind', [
+export const ReposSessions = s.tagged_union('kind', [
 	s.object({ kind: s.literal('available'), unscoped: s.array(ReposSession) }),
 	s.object({ kind: s.literal('unavailable'), reason: ReposUnavailable })
 ]);
@@ -89,15 +89,15 @@ export type ReposSessions = s.Infer<typeof ReposSessions>;
 // --- registry ---
 
 /** Which registry table an entry comes from. */
-export const ReposEntryKind = s.one_of(['repo', 'reference']);
+export const ReposEntryKind = s.literals(['repo', 'reference']);
 export type ReposEntryKind = s.Infer<typeof ReposEntryKind>;
 
 /** A repo's declared visibility on its host. */
-export const ReposVisibility = s.one_of(['public', 'private']);
+export const ReposVisibility = s.literals(['public', 'private']);
 export type ReposVisibility = s.Infer<typeof ReposVisibility>;
 
 /** A repo's list of the sibling checkouts it uses. */
-export const ReposCheckoutList = s.one_of(['requires', 'consults']);
+export const ReposCheckoutList = s.literals(['requires', 'consults']);
 export type ReposCheckoutList = s.Infer<typeof ReposCheckoutList>;
 
 /** An entry by table and key. */
@@ -105,7 +105,7 @@ export const ReposEntryName = s.object({ kind: ReposEntryKind, key: s.string });
 export type ReposEntryName = s.Infer<typeof ReposEntryName>;
 
 /** A registry integrity rule broken. */
-export const ReposRegistryIssue = s.variant('kind', [
+export const ReposRegistryIssue = s.tagged_union('kind', [
 	s.object({ kind: s.literal('repo_not_owned'), key: s.string, account: s.string }),
 	s.object({ kind: s.literal('fork_not_owned'), key: s.string }),
 	s.object({ kind: s.literal('dir_not_a_name'), entry: ReposEntryName, dir: s.string }),
@@ -131,7 +131,7 @@ export type ReposRegistryIssue = s.Infer<typeof ReposRegistryIssue>;
 // --- verdicts ---
 
 /** What holds a branch's action back. */
-export const ReposBranchHold = s.one_of([
+export const ReposBranchHold = s.literals([
 	'pinned',
 	'entry',
 	'push_url',
@@ -147,22 +147,22 @@ export const ReposBranchHold = s.one_of([
 export type ReposBranchHold = s.Infer<typeof ReposBranchHold>;
 
 /** What holds a reference's refresh back. */
-export const ReposRefreshHold = s.one_of(['pinned', 'entry', 'origin_not_https']);
+export const ReposRefreshHold = s.literals(['pinned', 'entry', 'origin_not_https']);
 export type ReposRefreshHold = s.Infer<typeof ReposRefreshHold>;
 
 /** What holds a missing entry's clone back. */
-export const ReposCloneHold = s.one_of(['entry', 'busy', 'unprobed_worktree']);
+export const ReposCloneHold = s.literals(['entry', 'busy', 'unprobed_worktree']);
 export type ReposCloneHold = s.Infer<typeof ReposCloneHold>;
 
 /** What a run does about refreshing a third-party reference or a pin. */
-export const ReposRefreshVerdict = s.variant('kind', [
+export const ReposRefreshVerdict = s.tagged_union('kind', [
 	s.object({ kind: s.literal('act') }),
 	s.object({ kind: s.literal('held'), by: ReposRefreshHold })
 ]);
 export type ReposRefreshVerdict = s.Infer<typeof ReposRefreshVerdict>;
 
 /** Whether a repo is at the entry's dir. */
-export const ReposPresence = s.variant('kind', [
+export const ReposPresence = s.tagged_union('kind', [
 	s.object({ kind: s.literal('present') }),
 	s.object({ kind: s.literal('missing') }),
 	s.object({ kind: s.literal('not_a_repo') })
@@ -179,14 +179,14 @@ export const ReposCloneRecipe = s.object({
 export type ReposCloneRecipe = s.Infer<typeof ReposCloneRecipe>;
 
 /** What sync does about a missing entry: clone it, or why not yet. */
-export const ReposCloneVerdict = s.variant('kind', [
+export const ReposCloneVerdict = s.tagged_union('kind', [
 	s.object({ kind: s.literal('act'), recipe: ReposCloneRecipe }),
 	s.object({ kind: s.literal('held'), recipe: ReposCloneRecipe, by: ReposCloneHold })
 ]);
 export type ReposCloneVerdict = s.Infer<typeof ReposCloneVerdict>;
 
 /** A sync action on a branch. */
-export const ReposSyncAction = s.variant('kind', [
+export const ReposSyncAction = s.tagged_union('kind', [
 	s.object({ kind: s.literal('push'), commits: Count }),
 	s.object({ kind: s.literal('fast_forward'), commits: Count }),
 	s.object({ kind: s.literal('move') }),
@@ -195,7 +195,7 @@ export const ReposSyncAction = s.variant('kind', [
 export type ReposSyncAction = s.Infer<typeof ReposSyncAction>;
 
 /** Why a branch is left to a person. */
-export const ReposBranchNeedsHuman = s.one_of([
+export const ReposBranchNeedsHuman = s.literals([
 	'diverged',
 	'diverged_published',
 	'diverged_merge',
@@ -208,11 +208,11 @@ export const ReposBranchNeedsHuman = s.one_of([
 export type ReposBranchNeedsHuman = s.Infer<typeof ReposBranchNeedsHuman>;
 
 /** Why a branch reads as cleanup. */
-export const ReposCleanupReason = s.one_of(['merged', 'upstream_gone']);
+export const ReposCleanupReason = s.literals(['merged', 'upstream_gone']);
 export type ReposCleanupReason = s.Infer<typeof ReposCleanupReason>;
 
 /** What sync does about a branch. */
-export const ReposVerdict = s.variant('kind', [
+export const ReposVerdict = s.tagged_union('kind', [
 	s.object({ kind: s.literal('quiet') }),
 	s.object({ kind: s.literal('act'), action: ReposSyncAction }),
 	s.object({ kind: s.literal('held'), action: ReposSyncAction, by: ReposBranchHold }),
@@ -240,7 +240,7 @@ export type ReposLayout = s.Infer<typeof ReposLayout>;
  * A checkout's HEAD: a probed checkout's, an unprobed worktree's, or an
  * unlisted git dir's — the last two `null` when it can't be read.
  */
-export const ReposHead = s.variant('kind', [
+export const ReposHead = s.tagged_union('kind', [
 	s.object({ kind: s.literal('branch'), name: s.string }),
 	s.object({ kind: s.literal('detached'), commit: s.string })
 ]);
@@ -256,7 +256,7 @@ export const ReposUncommitted = s.object({
 export type ReposUncommitted = s.Infer<typeof ReposUncommitted>;
 
 /** A git operation in progress. */
-export const ReposInProgressOp = s.one_of([
+export const ReposInProgressOp = s.literals([
 	'rebase',
 	'merge',
 	'cherry_pick',
@@ -282,7 +282,7 @@ export const ReposCheckout = s.object({
 export type ReposCheckout = s.Infer<typeof ReposCheckout>;
 
 /** A branch's relation to its upstream. */
-export const ReposRelation = s.variant('kind', [
+export const ReposRelation = s.tagged_union('kind', [
 	s.object({ kind: s.literal('in_sync') }),
 	s.object({ kind: s.literal('ahead'), commits: Count }),
 	s.object({ kind: s.literal('behind'), commits: Count }),
@@ -319,7 +319,7 @@ export type ReposAtRest = s.Infer<typeof ReposAtRest>;
 // --- worktrees not probed ---
 
 /** Why a worktree wasn't probed. */
-export const ReposUnprobedWhy = s.variant('kind', [
+export const ReposUnprobedWhy = s.tagged_union('kind', [
 	s.object({ kind: s.literal('prunable') }),
 	s.object({ kind: s.literal('missing') }),
 	s.object({ kind: s.literal('failed'), error: s.string })
@@ -335,7 +335,7 @@ export const ReposGitDirHolds = s.object({
 export type ReposGitDirHolds = s.Infer<typeof ReposGitDirHolds>;
 
 /** What pruning an unprobed worktree would lose. */
-export const ReposPruneLoss = s.variant('kind', [
+export const ReposPruneLoss = s.tagged_union('kind', [
 	s.object({ kind: s.literal('operation'), op: ReposInProgressOp }),
 	s.object({ kind: s.literal('detached_head') }),
 	s.object({ kind: s.literal('unknown_head') }),
@@ -349,7 +349,7 @@ export const ReposPruneLoss = s.variant('kind', [
 export type ReposPruneLoss = s.Infer<typeof ReposPruneLoss>;
 
 /** Whether pruning an unprobed worktree is safe. */
-export const ReposPrune = s.variant('kind', [
+export const ReposPrune = s.tagged_union('kind', [
 	s.object({ kind: s.literal('safe') }),
 	s.object({ kind: s.literal('loses'), losses: s.array(ReposPruneLoss) }),
 	s.object({ kind: s.literal('moved'), to: s.array(s.string) })
@@ -379,7 +379,7 @@ export type ReposUnprobedWorktreeStatus = s.Infer<typeof ReposUnprobedWorktreeSt
 // --- remotes ---
 
 /** The `origin` remote as git sees it, when it isn't the registry's `url`. */
-export const ReposOriginRemote = s.variant('kind', [
+export const ReposOriginRemote = s.tagged_union('kind', [
 	s.object({ kind: s.literal('url'), url: s.string }),
 	s.object({ kind: s.literal('no_url') }),
 	s.object({ kind: s.literal('missing') })
@@ -387,7 +387,7 @@ export const ReposOriginRemote = s.variant('kind', [
 export type ReposOriginRemote = s.Infer<typeof ReposOriginRemote>;
 
 /** Why no `git remote` command fits an origin's fix. */
-export const ReposOriginByHand = s.one_of([
+export const ReposOriginByHand = s.literals([
 	'outside_repo_file',
 	'valueless_url',
 	'empty_value',
@@ -396,7 +396,7 @@ export const ReposOriginByHand = s.one_of([
 export type ReposOriginByHand = s.Infer<typeof ReposOriginByHand>;
 
 /** How to point `origin` at the registry's URL. */
-export const ReposOriginFix = s.variant('kind', [
+export const ReposOriginFix = s.tagged_union('kind', [
 	s.object({ kind: s.literal('add') }),
 	s.object({ kind: s.literal('set_url') }),
 	s.object({ kind: s.literal('by_hand'), reason: ReposOriginByHand })
@@ -404,11 +404,11 @@ export const ReposOriginFix = s.variant('kind', [
 export type ReposOriginFix = s.Infer<typeof ReposOriginFix>;
 
 /** Why a remote couldn't be reached. */
-export const ReposUnreachableCause = s.one_of(['dns', 'connection', 'host_key', 'auth']);
+export const ReposUnreachableCause = s.literals(['dns', 'connection', 'host_key', 'auth']);
 export type ReposUnreachableCause = s.Infer<typeof ReposUnreachableCause>;
 
 /** How to repair a fetch refspec naming a ref gone from origin. */
-export const ReposRefGoneFix = s.variant('kind', [
+export const ReposRefGoneFix = s.tagged_union('kind', [
 	s.object({ kind: s.literal('unset_refspec'), pattern: s.string }),
 	s.object({ kind: s.literal('set_branches'), branch: s.nullable(s.string) }),
 	s.object({ kind: s.literal('by_hand') })
@@ -419,7 +419,7 @@ export type ReposRefGoneFix = s.Infer<typeof ReposRefGoneFix>;
  * Why a fetch or the visibility check failed, or why the tool refused to
  * fetch: Rust's `RemoteFailure` without `rejected`, which only a push meets.
  */
-export const ReposFetchFailure = s.variant('kind', [
+export const ReposFetchFailure = s.tagged_union('kind', [
 	s.object({ kind: s.literal('ref_gone'), refname: s.string, fix: ReposRefGoneFix }),
 	s.object({
 		kind: s.literal('unreachable'),
@@ -443,7 +443,7 @@ export const ReposFetchFailure = s.variant('kind', [
 export type ReposFetchFailure = s.Infer<typeof ReposFetchFailure>;
 
 /** What an anonymous read of a repo declared private found. */
-export const ReposVisibilityCheck = s.variant('kind', [
+export const ReposVisibilityCheck = s.tagged_union('kind', [
 	s.object({ kind: s.literal('leak') }),
 	s.object({ kind: s.literal('private') }),
 	s.object({ kind: s.literal('unknown'), failure: ReposFetchFailure })
@@ -453,7 +453,7 @@ export type ReposVisibilityCheck = s.Infer<typeof ReposVisibilityCheck>;
 // --- entries ---
 
 /** What kind of failure stopped an entry's probe. */
-export const ReposProbeErrorKind = s.one_of([
+export const ReposProbeErrorKind = s.literals([
 	'path_unreadable',
 	'non_utf8_path',
 	'config_unreadable',
@@ -474,7 +474,7 @@ export const ReposProbeError = s.object({
 export type ReposProbeError = s.Infer<typeof ReposProbeError>;
 
 /** Why sync would stop on an entry and leave it to a person. */
-export const ReposNeedsHuman = s.variant('kind', [
+export const ReposNeedsHuman = s.tagged_union('kind', [
 	s.object({ kind: s.literal('not_a_repo'), detail: s.string }),
 	s.object({
 		kind: s.literal('operation_in_progress'),
@@ -558,7 +558,7 @@ export type ReposEntryStatus = s.Infer<typeof ReposEntryStatus>;
 // --- unregistered clones ---
 
 /** What keeps a moved worktree's repair from being offered. */
-export const ReposRepairBlock = s.variant('kind', [
+export const ReposRepairBlock = s.tagged_union('kind', [
 	s.object({ kind: s.literal('rewrites'), path: s.string, git_dir: s.string }),
 	s.object({ kind: s.literal('claimed_dir'), git_dir: s.string }),
 	s.object({ kind: s.literal('swapped'), git_dir: s.string, with: s.string }),
@@ -580,7 +580,7 @@ const unregistered_clone_fields = {
  * A child of the workspace root holding a `.git` that no registry entry
  * claims, its `kind` flattened beside its own fields.
  */
-export const ReposUnregisteredClone = s.variant('kind', [
+export const ReposUnregisteredClone = s.tagged_union('kind', [
 	s.object({ ...unregistered_clone_fields, kind: s.literal('clone') }),
 	s.object({ ...unregistered_clone_fields, kind: s.literal('worktree') }),
 	s.object({
@@ -632,7 +632,7 @@ const error_body_fields = {
  * beside `message` and `hint`. Only the kinds `status` can print: the rest
  * of Rust's `ErrorKind` are `repos push`'s, or precede knowing `--json`.
  */
-export const ReposStatusErrorBody = s.variant('kind', [
+export const ReposStatusErrorBody = s.tagged_union('kind', [
 	s.object({ ...error_body_fields, kind: s.literal('references_with_targets') }),
 	s.object({ ...error_body_fields, kind: s.literal('root_not_found') }),
 	s.object({ ...error_body_fields, kind: s.literal('registry_not_found') }),

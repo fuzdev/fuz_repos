@@ -40,7 +40,7 @@ export const Args = s.object({
 		})
 	),
 	format: s.with_default(
-		meta(s.one_of(['stdout', 'json', 'markdown']), { description: 'output format' }),
+		meta(s.literals(['stdout', 'json', 'markdown']), { description: 'output format' }),
 		'stdout'
 	),
 	outfile: s.optional(meta(s.string, { description: 'write output to file instead of logging' }))

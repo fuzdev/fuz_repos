@@ -70,7 +70,7 @@ export const Args = s.object({
 		GITOPS_NPM_WAIT_TIMEOUT_DEFAULT
 	),
 	range_strategy: s.with_default(
-		meta(s.one_of(['exact', 'caret', 'tilde', 'gte']), {
+		meta(s.literals(['exact', 'caret', 'tilde', 'gte']), {
 			description: 'prefix for a rewritten range that has none; an existing prefix is kept'
 		}),
 		'caret'

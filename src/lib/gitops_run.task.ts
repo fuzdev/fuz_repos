@@ -44,7 +44,7 @@ export const Args = s.object({
 		GITOPS_CONCURRENCY_DEFAULT
 	),
 	format: s.with_default(
-		meta(s.one_of(['text', 'json']), { description: 'output format' }),
+		meta(s.literals(['text', 'json']), { description: 'output format' }),
 		'text'
 	),
 	outfile: s.optional(

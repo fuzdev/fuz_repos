@@ -71,9 +71,9 @@ export const fetch_github_pull_requests = async (
  * @see https://docs.github.com/en/rest/checks/runs?apiVersion=2022-11-28#list-check-runs-for-a-git-reference
  */
 export const GithubCheckRunsItem = s.strip_object({
-	status: s.one_of(['queued', 'in_progress', 'completed']),
+	status: s.literals(['queued', 'in_progress', 'completed']),
 	conclusion: s.nullable(
-		s.one_of([
+		s.literals([
 			'success',
 			'failure',
 			'neutral',

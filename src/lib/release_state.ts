@@ -82,7 +82,7 @@ export const to_release_state = (options: ToReleaseStateOptions): ReleaseState =
 		...held_all,
 		...(not_ready.get(name) ?? [])
 	];
-	const repo_by_name: Map<string, LocalRepo> = new Map(repos.map((r) => [r.library.name, r]));
+	const repo_by_name: Map<string, LocalRepo> = new Map(repos.map((r) => [r.package_json.name, r]));
 	const untrusted_dependencies = create_untrusted_dependencies(repo_by_name, not_ready);
 
 	// group the released dependencies' updates by dependent, in the plan's order; a

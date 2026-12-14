@@ -2,30 +2,24 @@ import { assert, describe, test } from 'vitest';
 import { assert_rejects } from '@fuzdev/fuz_util/testing.ts';
 import { TaskError } from '@fuzdev/gro';
 import * as s from '@fuzdev/fuz_schema/schema.ts';
-import type { FsReadDir } from '@fuzdev/gro/fs.ts';
+import { fs, type FsReadDir } from '@fuzdev/gro/fs.ts';
 import type { SpawnOutOptions, SpawnOutput, SpawnProgram } from '@fuzdev/gro/spawn.ts';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { create_fs_paths } from '@fuzdev/gro/fs_paths.ts';
 
 import {
-	Args,
+	GitopsRunTaskArgs,
 	gitops_run_in_shell,
 	run_gitops_run,
 	type GitopsRunCommandOutput,
 	type GitopsRunDeps,
 	type GitopsRunResult
-} from '#lib/gitops_run.task.ts';
+} from '#lib/gitops_run_task.ts';
 import {
 	create_mock_repos_entry,
 	create_ready_repos_ops,
 	create_stream_log
 } from './test_helpers.ts';
 
-// lists the `basic_publishing` fixture's repos by key: repo_a … repo_e
-const CONFIG = join(
-	dirname(fileURLToPath(import.meta.url)),
-	'fixtures/configs/basic_publishing.config.ts'
-);
 const KEYS = ['repo_a', 'repo_b', 'repo_c', 'repo_d', 'repo_e'];
 
 const OK: GitopsRunCommandOutput = {
@@ -46,6 +40,8 @@ const create_deps = (
 	const calls: Array<{ command: string; cwd: string }> = [];
 	return {
 		calls,
+		config: { repos: KEYS },
+		fs_paths: create_fs_paths(fs),
 		repos_ops: create_ready_repos_ops(entries),
 		run_command: async (options) => {
 			calls.push(options);
@@ -72,11 +68,7 @@ describe('run_gitops_run', () => {
 	test('runs the command in every repo, in its dir', async () => {
 		const deps = create_deps();
 		const log = create_stream_log();
-		await run_gitops_run(
-			s.parse_or_throw(Args, { _: ['git', 'status'], config: CONFIG }),
-			log,
-			deps
-		);
+		await run_gitops_run(s.parse_or_throw(GitopsRunTaskArgs, { _: ['git', 'status'] }), log, deps);
 		assert.sameMembers(
 			deps.calls.map((c) => c.cwd),
 			KEYS.map((k) => `/test/${k}`)
@@ -88,7 +80,7 @@ describe('run_gitops_run', () => {
 	test('refuses an empty command before resolving the repos', async () => {
 		const deps = create_deps();
 		await assert_rejects(
-			() => run_gitops_run(s.parse_or_throw(Args, { config: CONFIG }), create_stream_log(), deps),
+			() => run_gitops_run(s.parse_or_throw(GitopsRunTaskArgs, {}), create_stream_log(), deps),
 			/No command provided/
 		);
 		assert.deepEqual(deps.calls, []);
@@ -101,7 +93,7 @@ describe('run_gitops_run', () => {
 		);
 		const err = await assert_rejects(() =>
 			run_gitops_run(
-				s.parse_or_throw(Args, { _: ['true'], config: CONFIG }),
+				s.parse_or_throw(GitopsRunTaskArgs, { _: ['true'] }),
 				create_stream_log(),
 				deps
 			)
@@ -123,7 +115,7 @@ describe('run_gitops_run', () => {
 		const log = create_stream_log();
 		const err = await assert_rejects(() =>
 			run_gitops_run(
-				s.parse_or_throw(Args, { _: ['npm', 'test'], config: CONFIG, format: 'json' }),
+				s.parse_or_throw(GitopsRunTaskArgs, { _: ['npm', 'test'], format: 'json' }),
 				log,
 				deps
 			)
@@ -163,7 +155,7 @@ describe('run_gitops_run', () => {
 		await assert_rejects(
 			() =>
 				run_gitops_run(
-					s.parse_or_throw(Args, { _: ['true'], config: CONFIG, format: 'json' }),
+					s.parse_or_throw(GitopsRunTaskArgs, { _: ['true'], format: 'json' }),
 					log,
 					deps
 				),
@@ -199,7 +191,7 @@ describe('run_gitops_run', () => {
 		});
 		const log = create_stream_log();
 		await assert_rejects(() =>
-			run_gitops_run(s.parse_or_throw(Args, { _: ['true'], config: CONFIG }), log, deps)
+			run_gitops_run(s.parse_or_throw(GitopsRunTaskArgs, { _: ['true'] }), log, deps)
 		);
 		const errors = log.stderr.join('\n');
 		assert.include(errors, 'Killed by SIGKILL');
@@ -210,7 +202,7 @@ describe('run_gitops_run', () => {
 		const deps = create_deps();
 		const log = create_stream_log();
 		await run_gitops_run(
-			s.parse_or_throw(Args, { _: ['echo', 'hi'], config: CONFIG, format: 'json', concurrency: 2 }),
+			s.parse_or_throw(GitopsRunTaskArgs, { _: ['echo', 'hi'], format: 'json', concurrency: 2 }),
 			log,
 			deps
 		);
@@ -249,7 +241,7 @@ describe('run_gitops_run truncated output', () => {
 		const deps = create_deps({ repo_a: { ...OK, truncated: true } });
 		const log = create_stream_log();
 		await run_gitops_run(
-			s.parse_or_throw(Args, { _: ['true'], config: CONFIG, format: 'json' }),
+			s.parse_or_throw(GitopsRunTaskArgs, { _: ['true'], format: 'json' }),
 			log,
 			deps
 		);
@@ -263,7 +255,7 @@ describe('run_gitops_run truncated output', () => {
 	test('the text format warns about truncated output on a success', async () => {
 		const deps = create_deps({ repo_a: { ...OK, truncated: true } });
 		const log = create_stream_log();
-		await run_gitops_run(s.parse_or_throw(Args, { _: ['true'], config: CONFIG }), log, deps);
+		await run_gitops_run(s.parse_or_throw(GitopsRunTaskArgs, { _: ['true'] }), log, deps);
 		assert.ok(log.stderr.some((l) => l.includes('output may be incomplete')));
 	});
 
@@ -273,7 +265,7 @@ describe('run_gitops_run truncated output', () => {
 		});
 		const log = create_stream_log();
 		await assert_rejects(() =>
-			run_gitops_run(s.parse_or_throw(Args, { _: ['true'], config: CONFIG }), log, deps)
+			run_gitops_run(s.parse_or_throw(GitopsRunTaskArgs, { _: ['true'] }), log, deps)
 		);
 		assert.ok(log.stderr.some((l) => l.includes('output may be incomplete')));
 	});
@@ -289,7 +281,7 @@ describe('run_gitops_run truncated output', () => {
 		});
 		const log = create_stream_log();
 		await assert_rejects(() =>
-			run_gitops_run(s.parse_or_throw(Args, { _: ['true'], config: CONFIG }), log, deps)
+			run_gitops_run(s.parse_or_throw(GitopsRunTaskArgs, { _: ['true'] }), log, deps)
 		);
 		assert.ok(log.stderr.some((l) => l.includes('output limit hit')));
 		assert.notOk(log.stderr.some((l) => l.includes('output may be incomplete')));
@@ -300,7 +292,7 @@ describe('run_gitops_run truncated output', () => {
 		const log = create_stream_log();
 		await assert_rejects(() =>
 			run_gitops_run(
-				s.parse_or_throw(Args, { _: ['true'], config: CONFIG, format: 'json' }),
+				s.parse_or_throw(GitopsRunTaskArgs, { _: ['true'], format: 'json' }),
 				log,
 				deps
 			)

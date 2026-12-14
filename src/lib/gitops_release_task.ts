@@ -4,10 +4,15 @@ import * as s from '@fuzdev/fuz_schema/schema.ts';
 import { meta } from '@fuzdev/fuz_schema/meta.ts';
 import { map_concurrent } from '@fuzdev/fuz_util/async.ts';
 import { format_error_detail } from '@fuzdev/gro/error_detail.ts';
-import { relative } from 'node:path';
-import { styleText as st } from 'node:util';
+import type { SpawnProgram } from '@fuzdev/gro/spawn.ts';
+import { posix_relative } from '@fuzdev/fuz_util/path.ts';
+import { st } from '@fuzdev/fuz_util/print.ts';
 
-import { get_gitops_ready, type ResolveGitopsReposOptions } from './gitops_task_helpers.ts';
+import {
+	get_gitops_ready,
+	type GitopsTaskDeps,
+	type LoadGitopsReposOptions
+} from './gitops_task_helpers.ts';
 import { repo_is_npm, type LocalRepo } from './local_repo.ts';
 import type { ReposStatusReport } from './repos_status.ts';
 import type { RegistryVersion } from './npm_registry.ts';
@@ -18,10 +23,11 @@ import type {
 	NpmOperations
 } from './operations.ts';
 import {
-	default_changeset_operations,
-	default_fs_operations,
-	default_git_operations,
-	default_npm_operations
+	create_changeset_operations,
+	create_fs_operations,
+	create_git_operations,
+	create_npm_operations,
+	create_repos_operations
 } from './operations_defaults.ts';
 import { generate_publishing_plan, type PublishingPlan } from './publishing_plan.ts';
 import { format_waves, to_dependency_type_label } from './publishing_plan_logging.ts';
@@ -30,20 +36,10 @@ import { to_repos_command } from './repos_status_load.ts';
 import { to_release_state, type ReleaseState } from './release_state.ts';
 import { update_package_json } from './dependency_updater.ts';
 import { to_updated_range } from './version_utils.ts';
-import {
-	GITOPS_CONCURRENCY_DEFAULT,
-	GITOPS_CONFIG_PATH_DEFAULT,
-	GITOPS_NPM_WAIT_TIMEOUT_DEFAULT
-} from './gitops_constants.ts';
+import { GITOPS_CONCURRENCY_DEFAULT, GITOPS_NPM_WAIT_TIMEOUT_DEFAULT } from './gitops_constants.ts';
 
-/** @nodocs */
-export const Args = s.object({
-	config: s.with_default(
-		meta(s.string, {
-			description: 'path to the gitops config file, absolute or relative to the cwd'
-		}),
-		GITOPS_CONFIG_PATH_DEFAULT
-	),
+/** The args of the task made by `create_gitops_release_task`. */
+export const GitopsReleaseTaskArgs = s.object({
 	registry: s.optional(
 		meta(s.string, {
 			description:
@@ -76,31 +72,56 @@ export const Args = s.object({
 		'caret'
 	)
 });
-export type Args = s.Infer<typeof Args>;
+export type GitopsReleaseTaskArgs = s.Infer<typeof GitopsReleaseTaskArgs>;
 
 /**
- * One step of a release, derived from observed state each time it runs:
- * fetches the repos, asks the registry which current versions are out, plans
+ * What the task made by `create_gitops_release_task` takes from the project's task file.
+ */
+export interface GitopsReleaseTaskDeps extends GitopsTaskDeps {
+	/**
+	 * Commits the rewrites as the user. Their commit hooks, signing, and clean filters read no
+	 * closed set of variables, so pass the whole environment.
+	 */
+	git: SpawnProgram;
+	/**
+	 * Asks the registry what's published and updates lockfiles. `~/.npmrc` interpolates whatever
+	 * `${VAR}` the user wrote, and an unset one is a config error, so pass the whole environment.
+	 */
+	npm: SpawnProgram;
+}
+
+/**
+ * Makes the task that runs one step of a release, derived from observed state each time:
+ * it fetches the repos, asks the registry which current versions are out, plans
  * the rest (`generate_publishing_plan`), rewrites the ranges of dependents
  * whose dependencies are released, each committed with its lockfile (with
  * `--wetrun`), and names the wave to
  * publish now. Publishing stays yours — `gro publish` in each repo it names,
  * inside one 2FA window — and running it again picks up from there.
  *
- * Usage:
- *   `gro task src/lib/gitops_release.task.ts` — what the step would do; changes nothing
- *   `gro task src/lib/gitops_release.task.ts --wetrun` — commit the rewrites, then name the wave
- *   `gro task src/lib/gitops_release.task.ts --wetrun --wait` — wait out the registry first
+ * Its `repos` fetches, running git against the remotes with the user's ssh agent and
+ * credential helpers, so pass that the whole environment too.
  *
- * @nodocs
+ * @param get_deps - opens the task's handles, called when it runs, so its help needs none
  */
-export const task: Task<Args> = {
+export const create_gitops_release_task = (
+	get_deps: () => GitopsReleaseTaskDeps
+): Task<GitopsReleaseTaskArgs> => ({
 	summary: 'step a multi-repo release: rewrite released dependencies, name the wave to publish',
-	Args,
+	Args: GitopsReleaseTaskArgs,
 	run: async ({ task_args, log }): Promise<void> => {
-		await run_gitops_release(task_args, log);
+		const { config, fs_paths, repos, git, npm } = get_deps();
+		const repos_ops = create_repos_operations(repos);
+		await run_gitops_release(task_args, log, {
+			load_repos: (options) => get_gitops_ready({ repos_ops, fs_paths }, { ...options, config }),
+			changeset_ops: create_changeset_operations(fs_paths),
+			npm_ops: create_npm_operations({ npm, fs_paths }),
+			git_ops: create_git_operations({ git, fs_paths }),
+			fs_ops: create_fs_operations(fs_paths),
+			cwd: fs_paths.project.path
+		});
 	}
-};
+});
 
 /**
  * The side effects `run_gitops_release` reaches through, injectable for tests.
@@ -110,7 +131,7 @@ export const task: Task<Args> = {
 export interface GitopsReleaseDeps {
 	/** Loads the configured repos as they sit, after a fetch (`get_gitops_ready`). */
 	load_repos: (
-		options: ResolveGitopsReposOptions
+		options: LoadGitopsReposOptions
 	) => Promise<{ local_repos: Array<LocalRepo>; report: ReposStatusReport }>;
 	changeset_ops: ChangesetOperations;
 	npm_ops: NpmOperations;
@@ -119,15 +140,6 @@ export interface GitopsReleaseDeps {
 	/** The directory publish commands are written relative to. */
 	cwd: string;
 }
-
-const default_gitops_release_deps: GitopsReleaseDeps = {
-	load_repos: get_gitops_ready,
-	changeset_ops: default_changeset_operations,
-	npm_ops: default_npm_operations,
-	git_ops: default_git_operations,
-	fs_ops: default_fs_operations,
-	cwd: process.cwd()
-};
 
 /**
  * What a release step found and did.
@@ -142,23 +154,22 @@ export interface GitopsReleaseResult {
 }
 
 /**
- * Runs one release step (see `task`).
+ * Runs one release step (see `create_gitops_release_task`).
  *
  * @throws {TaskError} if the registry can't be read, the plan has errors, or a rewrite fails (after the others ran)
  * @nodocs
  */
 export const run_gitops_release = async (
-	args: Args,
+	args: GitopsReleaseTaskArgs,
 	log: Logger,
-	deps: Partial<GitopsReleaseDeps> = {}
+	deps: GitopsReleaseDeps
 ): Promise<GitopsReleaseResult> => {
-	const d = { ...default_gitops_release_deps, ...deps };
 	const { registry, wetrun, wait, max_wait, range_strategy } = args;
 
-	let observed = await observe(args, log, d);
+	let observed = await observe(args, log, deps);
 	if (wait && observed.plan.awaiting_registry.length > 0) {
-		await wait_for_registry(observed.plan, max_wait, log, d.npm_ops);
-		observed = await observe(args, log, d);
+		await wait_for_registry(observed.plan, max_wait, log, deps.npm_ops);
+		observed = await observe(args, log, deps);
 	}
 	const { npm_repos, report, plan } = observed;
 
@@ -180,7 +191,7 @@ export const run_gitops_release = async (
 	const not_ready: Map<string, Array<string>> = new Map();
 	for (const repo of npm_repos) {
 		const reasons = readiness.by_key.get(repo.entry.key);
-		if (reasons && reasons.length > 0) not_ready.set(repo.library.name, reasons);
+		if (reasons && reasons.length > 0) not_ready.set(repo.package_json.name, reasons);
 	}
 
 	const state = to_release_state({
@@ -189,7 +200,9 @@ export const run_gitops_release = async (
 		not_ready,
 		held_all: readiness.global
 	});
-	const repo_by_name: Map<string, LocalRepo> = new Map(npm_repos.map((r) => [r.library.name, r]));
+	const repo_by_name: Map<string, LocalRepo> = new Map(
+		npm_repos.map((r) => [r.package_json.name, r])
+	);
 
 	if (plan.never_published.length > 0) {
 		log.info(
@@ -238,9 +251,9 @@ export const run_gitops_release = async (
 					strategy: range_strategy,
 					changeset: rewrite.changeset,
 					log,
-					git_ops: d.git_ops,
-					fs_ops: d.fs_ops,
-					npm_ops: d.npm_ops
+					git_ops: deps.git_ops,
+					fs_ops: deps.fs_ops,
+					npm_ops: deps.npm_ops
 				});
 				rewritten.push(rewrite.name);
 			} catch (error) {
@@ -287,7 +300,9 @@ export const run_gitops_release = async (
 					: 'Publish now (one 2FA window):'
 			)
 		);
-		const commands = publish_now.map((name) => to_publish_command(repo_by_name.get(name)!, d.cwd));
+		const commands = publish_now.map((name) =>
+			to_publish_command(repo_by_name.get(name)!, deps.cwd)
+		);
 		for (const command of commands) {
 			log.info(`  ${command}`);
 		}
@@ -312,8 +327,8 @@ export const run_gitops_release = async (
 		st(
 			'dim',
 			publish_now.length > 0
-				? 'After publishing, run `gro task src/lib/gitops_release.task.ts --wetrun` again (add --wait to wait out the registry).'
-				: 'Run `gro task src/lib/gitops_release.task.ts --wetrun` again once the holds above clear.'
+				? 'After publishing, run this task again with --wetrun (add --wait to wait out the registry).'
+				: 'Run this task again with --wetrun once the holds above clear.'
 		)
 	);
 
@@ -337,17 +352,21 @@ interface Observed {
  *
  * @throws {TaskError} if npm can't answer for some package
  */
-const observe = async (args: Args, log: Logger, d: GitopsReleaseDeps): Promise<Observed> => {
-	const { config, registry } = args;
-	const { local_repos, report } = await d.load_repos({ config, registry, fetch: true, log });
+const observe = async (
+	args: GitopsReleaseTaskArgs,
+	log: Logger,
+	deps: GitopsReleaseDeps
+): Promise<Observed> => {
+	const { registry } = args;
+	const { local_repos, report } = await deps.load_repos({ registry, fetch: true, log });
 	const npm_repos = local_repos.filter(repo_is_npm);
 	const publishable = npm_repos.filter((r) => !r.package_json.private);
 
 	log.info(`asking the registry for ${publishable.length} packages' current versions`);
 	const answers = await map_concurrent(publishable, GITOPS_CONCURRENCY_DEFAULT, async (repo) => {
-		const pkg = repo.library.name;
+		const pkg = repo.package_json.name;
 		const version = repo.package_json.version || '0.0.0';
-		return { pkg, version, result: await d.npm_ops.view_version({ pkg, version }) };
+		return { pkg, version, result: await deps.npm_ops.view_version({ pkg, version }) };
 	});
 	const visible: Map<string, RegistryVersion> = new Map();
 	const failures: Array<string> = [];
@@ -363,7 +382,7 @@ const observe = async (args: Args, log: Logger, d: GitopsReleaseDeps): Promise<O
 
 	const plan = await generate_publishing_plan(local_repos, {
 		log,
-		ops: d.changeset_ops,
+		ops: deps.changeset_ops,
 		registry: visible
 	});
 	return { npm_repos, report, plan };
@@ -401,7 +420,7 @@ const wait_for_registry = async (
  * registry branch when it isn't gro's default `main`.
  */
 const to_publish_command = (repo: LocalRepo, cwd: string): string => {
-	const dir = relative(cwd, repo.repo_dir) || '.';
+	const dir = posix_relative(cwd, repo.repo_dir) || '.';
 	const branch = repo.entry.branch;
 	const branch_arg = branch && branch !== 'main' ? ` --branch ${branch}` : '';
 	return `cd ${dir} && gro publish${branch_arg}`;

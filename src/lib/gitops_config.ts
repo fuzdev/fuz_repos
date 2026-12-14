@@ -9,7 +9,6 @@
  * @module
  */
 
-import { existsSync } from 'node:fs';
 import * as s from '@fuzdev/fuz_schema/schema.ts';
 import { meta } from '@fuzdev/fuz_schema/meta.ts';
 
@@ -22,13 +21,6 @@ export const GitopsConfig = s.object({
 	})
 });
 export type GitopsConfig = s.Infer<typeof GitopsConfig>;
-
-/** A config module's default export in function form. */
-export type CreateGitopsConfig = () => GitopsConfig | Promise<GitopsConfig>;
-
-export interface GitopsConfigModule {
-	readonly default: GitopsConfig | CreateGitopsConfig;
-}
 
 /**
  * The private repos a public host package must not publish. `gitops_sync` writes
@@ -46,52 +38,17 @@ export const gitops_config_leaked_private_repos = (
 	host_is_private ? [] : entries.filter((e) => e.visibility === 'private');
 
 /**
- * Loads a gitops config module and validates it.
+ * Validates a config: registry keys, each listed once.
  *
- * @returns the config, or `null` when no file exists at `config_path`
- * @throws {Error} if the module's default export isn't a valid config
+ * @throws {Error} saying what's wrong with it
  */
-export const load_gitops_config = async (config_path: string): Promise<GitopsConfig | null> => {
-	if (!existsSync(config_path)) {
-		// No user config file found.
-		return null;
-	}
-	// Import the user's `gitops.config.ts`. An import or call failure keeps its
-	// stack, which carries the config's file and line; validation errors don't need one.
-	let config_module: unknown;
-	try {
-		config_module = await import(config_path);
-	} catch (err) {
-		throw Error(`Failed to import the gitops config at ${config_path}:\n${error_with_stack(err)}`);
-	}
-	validate_gitops_config_module(config_module, config_path);
-	let raw: unknown;
-	try {
-		raw =
-			typeof config_module.default === 'function'
-				? await config_module.default()
-				: config_module.default;
-	} catch (err) {
-		throw Error(`The gitops config at ${config_path} threw:\n${error_with_stack(err)}`);
-	}
-	return parse_gitops_config(raw, config_path);
-};
-
-const error_with_stack = (err: unknown): string =>
-	err instanceof Error ? (err.stack ?? err.message) : String(err);
-
-/**
- * Validates a loaded config value: registry keys, each listed once.
- *
- * @throws {Error} naming the config and what's wrong with it
- */
-export const parse_gitops_config = (raw: unknown, config_path: string): GitopsConfig => {
+export const parse_gitops_config = (raw: unknown): GitopsConfig => {
 	const parsed = s.parse(GitopsConfig, raw);
 	if (!parsed.ok) {
 		const hint =
 			"\n  `repos` lists repos.toml registry keys; a repo's url, dir, branch, visibility, ci, and archived come from the registry";
 		throw Error(
-			`Invalid gitops config at ${config_path}:\n  ${parsed.issues.map(s.format_issue).join('\n  ')}${hint}`
+			`Invalid gitops config:\n  ${parsed.issues.map(s.format_issue).join('\n  ')}${hint}`
 		);
 	}
 	const config = parsed.value;
@@ -106,21 +63,7 @@ export const parse_gitops_config = (raw: unknown, config_path: string): GitopsCo
 		seen.add(key);
 	}
 	if (problems.length) {
-		throw Error(`Invalid gitops config at ${config_path}:\n  ${problems.join('\n  ')}`);
+		throw Error(`Invalid gitops config:\n  ${problems.join('\n  ')}`);
 	}
 	return config;
-};
-
-export const validate_gitops_config_module: (
-	config_module: any,
-	config_path: string
-) => asserts config_module is GitopsConfigModule = (config_module, config_path) => {
-	const config = config_module.default;
-	if (!config) {
-		throw Error(`Invalid gitops config module at ${config_path}: expected a default export`);
-	} else if (!(typeof config === 'function' || typeof config === 'object')) {
-		throw Error(
-			`Invalid gitops config module at ${config_path}: the default export must be a function or object`
-		);
-	}
 };

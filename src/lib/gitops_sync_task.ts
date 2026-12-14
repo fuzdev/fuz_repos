@@ -1,20 +1,14 @@
 import { TaskError, type Task } from '@fuzdev/gro';
 import * as s from '@fuzdev/fuz_schema/schema.ts';
 import { meta } from '@fuzdev/fuz_schema/meta.ts';
-import { readFile, writeFile } from 'node:fs/promises';
 import { format_file } from '@fuzdev/gro/format_file.ts';
-import { basename, join, resolve } from 'node:path';
+import { posix_join, posix_resolve } from '@fuzdev/fuz_util/path.ts';
 import { print_path } from '@fuzdev/gro/paths.ts';
+import type { Env } from '@fuzdev/gro/env.ts';
 import { load_from_env } from '@fuzdev/gro/env_files.ts';
-import { fs } from '@fuzdev/gro/fs.ts';
-import { create_fs_paths } from '@fuzdev/gro/fs_paths.ts';
-import { GIT_LOCAL_PASS_ENV, to_git_program } from '@fuzdev/gro/git.ts';
 import { package_json_load } from '@fuzdev/gro/package_json.ts';
-import { env } from '@fuzdev/gro/env.ts';
-import { cwd } from '@fuzdev/gro/cwd.ts';
-import { spawn } from '@fuzdev/gro/spawn.ts';
-import { existsSync, readFileSync } from 'node:fs';
-import { styleText as st } from 'node:util';
+import type { SpawnProgram } from '@fuzdev/gro/spawn.ts';
+import { st } from '@fuzdev/fuz_util/print.ts';
 import type { Logger } from '@fuzdev/fuz_util/log.ts';
 import type { Result } from '@fuzdev/fuz_util/result.ts';
 import { compactReplacer } from 'svelte-docinfo';
@@ -22,29 +16,20 @@ import { compactReplacer } from 'svelte-docinfo';
 import { fetch_repo_data } from './fetch_repo_data.ts';
 import type { RepoJson } from './repo.svelte.ts';
 import { create_fs_fetch_value_cache } from './fs_fetch_value_cache.ts';
-import { resolve_gitops_repos } from './gitops_task_helpers.ts';
-import { GITOPS_CONFIG_PATH_DEFAULT } from './gitops_constants.ts';
-import {
-	local_repos_load,
-	local_repos_resolve,
-	type LocalRepo,
-	type LocalRepoPath
-} from './local_repo.ts';
+import { read_path_if_exists, write_path } from './fs_path_helpers.ts';
+import type { GitopsConfig } from './gitops_config.ts';
+import { resolve_gitops_repos, type GitopsTaskDeps } from './gitops_task_helpers.ts';
+import { local_repos_load, local_repos_resolve, type LocalRepoPath } from './local_repo.ts';
+import { local_repo_load_with_library, type LocalRepoWithLibrary } from './local_repo_library.ts';
 import { load_repos_status, to_repos_command } from './repos_status_load.ts';
 import { check_gen_readiness } from './repo_readiness.ts';
 import type { ReposOperations } from './operations.ts';
-import { default_repos_operations } from './operations_defaults.ts';
+import { create_repos_operations } from './operations_defaults.ts';
 
 // TODO add flag to ignore or invalidate cache -- no-cache? clean?
 
-/** @nodocs */
-export const Args = s.object({
-	config: s.with_default(
-		meta(s.string, {
-			description: 'path to the gitops config file, absolute or relative to the cwd'
-		}),
-		GITOPS_CONFIG_PATH_DEFAULT
-	),
+/** The args of the task made by `create_gitops_sync_task`. */
+export const GitopsSyncTaskArgs = s.object({
 	registry: s.optional(
 		meta(s.string, {
 			description:
@@ -72,24 +57,47 @@ export const Args = s.object({
 		false
 	)
 });
-export type Args = s.Infer<typeof Args>;
+export type GitopsSyncTaskArgs = s.Infer<typeof GitopsSyncTaskArgs>;
 
 /**
- * Generates the dashboard's site data (`repos.json` and `repos.ts`) from each
- * configured repo's working tree and its GitHub CI status and pull requests.
+ * What the task made by `create_gitops_sync_task` takes from the project's task file.
+ */
+export interface GitopsSyncTaskDeps extends GitopsTaskDeps {
+	/**
+	 * Reads each repo's commit and status for the library analysis's cache, so the variables a
+	 * local git reads are enough, gro's `GIT_LOCAL_PASS_ENV`.
+	 */
+	git: SpawnProgram;
+	/**
+	 * Holds `SECRET_GITHUB_API_TOKEN` when the process has it. The project's `.env` is read
+	 * next, then `../.env`.
+	 */
+	env: Pick<Env, 'get'>;
+}
+
+/**
+ * Makes the task that generates the dashboard's site data (`repos.json` and `repos.ts`)
+ * from each configured repo's working tree and its GitHub CI status and pull requests.
  * It never moves a repo: see `prepare_gitops_sync` for what it reads and
  * refuses. This is a task not a `.gen.` file because it makes network calls.
  *
- * @nodocs
+ * Its `repos` fetches, running git against the remotes with the user's ssh agent and
+ * credential helpers, so pass that the whole environment.
+ *
+ * @param get_deps - opens the task's handles, called when it runs, so its help needs none
  */
-export const task: Task<Args> = {
-	Args,
+export const create_gitops_sync_task = (
+	get_deps: () => GitopsSyncTaskDeps
+): Task<GitopsSyncTaskArgs> => ({
 	summary: 'generates UI data from repo metadata, reading each repo as it sits',
+	Args: GitopsSyncTaskArgs,
 	run: async (ctx) => {
 		const { task_args, log, invoke_task } = ctx;
+		const task_deps = get_deps();
+		const { config, fs_paths } = task_deps;
+		const root = fs_paths.project.path;
 		// `ctx.svelte_config` is a lazy getter, so it's only read when `outdir` isn't provided
 		const {
-			config,
 			registry,
 			outdir = (await ctx.svelte_config).routes_path,
 			check,
@@ -101,21 +109,24 @@ export const task: Task<Args> = {
 		// the registry declares, before any fetch.
 		const package_json = await package_json_load(fs_paths);
 
-		const prepared = await prepare_gitops_sync({
-			config,
-			registry,
-			host: { name: package_json.name, private: package_json.private === true },
-			check,
-			allow_dirty,
-			log
-		});
+		const prepared = await prepare_gitops_sync(
+			{
+				config,
+				registry,
+				host: { name: package_json.name, private: package_json.private === true },
+				check,
+				allow_dirty,
+				log
+			},
+			create_gitops_sync_deps(task_deps)
+		);
 		if (!prepared) return;
 		const { local_repos, token } = prepared;
 
-		const outfile_json = resolve(outdir, 'repos.json');
-		const outfile_ts = resolve(outdir, 'repos.ts');
+		const outfile_json = posix_join(posix_resolve(root, outdir), 'repos.json');
+		const outfile_ts = posix_join(posix_resolve(root, outdir), 'repos.ts');
 
-		const cache = await create_fs_fetch_value_cache('repos');
+		const cache = await create_fs_fetch_value_cache(fs_paths, 'repos');
 
 		log.info('fetching remote repo data');
 		const repos_json = await fetch_repo_data({
@@ -138,22 +149,18 @@ export const task: Task<Args> = {
 		const json_contents = format_file(serialize_repos_json(repos_json), {
 			lang: 'json'
 		});
-		const existing_json = existsSync(outfile_json) ? await readFile(outfile_json, 'utf8') : '';
+		const existing_json = await read_path_if_exists(fs_paths, outfile_json);
 		const json_changed = existing_json !== json_contents;
 		if (json_changed) {
-			log.info(`writing changes to ${print_path(outfile_json, cwd())}`);
-			await writeFile(outfile_json, json_contents);
+			log.info(`writing changes to ${print_path(outfile_json, root)}`);
+			await write_path(fs_paths, outfile_json, json_contents);
 		} else {
-			log.info(`no changes to ${print_path(outfile_json, cwd())}`);
+			log.info(`no changes to ${print_path(outfile_json, root)}`);
 		}
 
 		// Generate repos.ts that imports from repos.json
-		// TODO the `basename` is used here because we don't have an `origin_id` like with gen,
-		// and this file gets re-exported,
-		// and we don't want the file to change based on where it's being generated,
-		// because for example linking to a local package would change the contents
 		const ts_contents = `
-			// generated by ${basename(import.meta.filename)} - do not edit
+			// generated by gitops_sync - do not edit
 
 			import type {RepoJson} from '${repo_specifier}';
 
@@ -163,12 +170,12 @@ export const task: Task<Args> = {
 		`;
 		// TODO think about possibly using the `gen` functionality in this task, not sure what the API design could look like
 		const formatted_ts = format_file(ts_contents, { filepath: outfile_ts });
-		const existing_ts = existsSync(outfile_ts) ? await readFile(outfile_ts, 'utf8') : '';
+		const existing_ts = await read_path_if_exists(fs_paths, outfile_ts);
 		if (existing_ts === formatted_ts) {
-			log.info(`no changes to ${print_path(outfile_ts, cwd())}`);
+			log.info(`no changes to ${print_path(outfile_ts, root)}`);
 		} else {
-			log.info(`writing changes to ${print_path(outfile_ts, cwd())}`);
-			await writeFile(outfile_ts, formatted_ts);
+			log.info(`writing changes to ${print_path(outfile_ts, root)}`);
+			await write_path(fs_paths, outfile_ts, formatted_ts);
 		}
 
 		if (json_changed) {
@@ -182,7 +189,7 @@ export const task: Task<Args> = {
 			log.info('repos cache did not change');
 		}
 	}
-};
+});
 
 /**
  * Serializes the site data for `repos.json`. Only each repo's `library_json`
@@ -215,42 +222,48 @@ export const serialize_repos_json = (repos_json: Array<RepoJson>): string =>
 export interface GitopsSyncDeps {
 	/** Runs `repos status`. */
 	repos_ops: ReposOperations;
-	/** Loads each resolved repo's library as it sits (`local_repos_load`). */
+	/** Loads each resolved repo with its library as it sits (`local_repo_load_with_library`). */
 	load_repos: (options: {
 		local_repo_paths: Array<LocalRepoPath>;
-		modules: true;
 		log?: Logger;
-	}) => Promise<Array<LocalRepo>>;
+	}) => Promise<Array<LocalRepoWithLibrary>>;
 	/** Reads `SECRET_GITHUB_API_TOKEN`; `undefined` when it isn't set. */
 	load_token: () => Promise<string | undefined>;
 	/** Whether a path exists, for the analysis-setup check. */
-	exists: (path: string) => boolean;
+	exists: (path: string) => Promise<boolean>;
 	/** Reads a file as UTF-8, for the analysis-setup check. */
-	read_file: (path: string) => string;
+	read_file: (path: string) => Promise<string>;
 }
 
-const fs_paths = create_fs_paths(fs, { cwd: cwd(), home: env.get('HOME') });
-
-const default_gitops_sync_deps: GitopsSyncDeps = {
-	repos_ops: default_repos_operations,
-	load_repos: (options) =>
-		local_repos_load({
-			...options,
-			fs_paths,
-			git: to_git_program(spawn, { pass_env: GIT_LOCAL_PASS_ENV })
-		}),
+const create_gitops_sync_deps = ({
+	fs_paths,
+	repos,
+	git,
+	env
+}: GitopsSyncTaskDeps): GitopsSyncDeps => ({
+	repos_ops: create_repos_operations(repos),
+	load_repos: ({ local_repo_paths, log }) =>
+		local_repos_load(local_repo_paths, (local_repo_path) =>
+			local_repo_load_with_library({ fs_paths, git }, local_repo_path, log)
+		),
 	// searches the process env, the project's `.env`, then the parent directory's `.env`,
 	// which SvelteKit's env modules don't, so it doesn't use them
 	load_token: () =>
 		load_from_env(
 			fs_paths,
-			env.narrow(['SECRET_GITHUB_API_TOKEN']).get_all(),
+			{ SECRET_GITHUB_API_TOKEN: env.get('SECRET_GITHUB_API_TOKEN') },
 			'SECRET_GITHUB_API_TOKEN',
 			['.env', '../.env']
 		),
-	exists: existsSync,
-	read_file: (path) => readFileSync(path, 'utf8')
-};
+	exists: async (path) => {
+		const opened = await fs_paths.open_path(path);
+		return opened.dir.exists(opened.path);
+	},
+	read_file: async (path) => {
+		const opened = await fs_paths.open_path(path);
+		return opened.dir.read_text(opened.path);
+	}
+});
 
 /**
  * Everything `gitops_sync` does before it fetches from GitHub, in order:
@@ -281,33 +294,28 @@ const default_gitops_sync_deps: GitopsSyncDeps = {
  */
 export const prepare_gitops_sync = async (
 	options: {
-		config: string;
+		config: GitopsConfig;
 		registry?: string;
 		host?: { name: string; private: boolean };
 		check?: boolean;
 		allow_dirty?: boolean;
 		log: Logger;
 	},
-	deps: Partial<GitopsSyncDeps> = {}
-): Promise<{ local_repos: Array<LocalRepo>; token: string } | null> => {
+	deps: GitopsSyncDeps
+): Promise<{ local_repos: Array<LocalRepoWithLibrary>; token: string } | null> => {
 	const { config, registry, host, check = false, allow_dirty = false, log } = options;
-	const { repos_ops, load_repos, load_token, exists, read_file } = {
-		...default_gitops_sync_deps,
-		...deps
-	};
+	const { repos_ops, load_repos, load_token, exists, read_file } = deps;
 	const repos_command = to_repos_command(registry);
 
-	const { config_path, gitops_config, report, local_repo_paths } = await resolve_gitops_repos({
+	const { keys, report, local_repo_paths } = await resolve_gitops_repos(repos_ops, {
 		config,
 		registry,
 		host,
-		log,
-		repos_ops
+		log
 	});
-	const keys = gitops_config.repos;
 
 	const local = check_gen_readiness({ report, keys, allow_dirty, repos_command });
-	const setup = check_analysis_setup({ local_repo_paths, exists, read_file });
+	const setup = await check_analysis_setup({ local_repo_paths, exists, read_file });
 	const refusals: Array<string> = [];
 	if (!local.ok) refusals.push(local.message);
 	if (!setup.ok) refusals.push(setup.message);
@@ -331,7 +339,7 @@ export const prepare_gitops_sync = async (
 	}
 	const resolved = local_repos_resolve({ keys, report: fetched.report, host, registry });
 	if (!resolved.ok) {
-		throw new TaskError(`${config_path}: ${resolved.message}`);
+		throw new TaskError(resolved.message);
 	}
 	const checked = check_gen_readiness({
 		report: fetched.report,
@@ -342,7 +350,7 @@ export const prepare_gitops_sync = async (
 	log_gen_warnings(checked.warnings, log);
 	if (!checked.ok) throw new TaskError(checked.message);
 
-	const local_repos = await load_repos({ local_repo_paths: resolved.value, modules: true, log });
+	const local_repos = await load_repos({ local_repo_paths: resolved.value, log });
 	return { local_repos, token };
 };
 
@@ -361,15 +369,15 @@ const log_gen_warnings = (warnings: Array<string>, log: Logger): void => {
  *
  * @returns the refusal message and its lines, or ok when every repo can be read
  */
-const check_analysis_setup = (options: {
+const check_analysis_setup = async (options: {
 	local_repo_paths: ReadonlyArray<LocalRepoPath>;
-	exists: (path: string) => boolean;
-	read_file: (path: string) => string;
-}): Result<object, { message: string; lines: Array<string> }> => {
+	exists: GitopsSyncDeps['exists'];
+	read_file: GitopsSyncDeps['read_file'];
+}): Promise<Result<object, { message: string; lines: Array<string> }>> => {
 	const { local_repo_paths, exists, read_file } = options;
 	const lines: Array<string> = [];
 	for (const { repo_name, repo_dir } of local_repo_paths) {
-		const gap = analysis_setup_gap(repo_dir, exists, read_file);
+		const gap = await analysis_setup_gap(repo_dir, exists, read_file);
 		if (gap) lines.push(`${repo_name}: no ${gap.missing} — run ${gap.fix} in ${repo_dir}`);
 	}
 	if (lines.length === 0) return { ok: true };
@@ -390,22 +398,23 @@ const check_analysis_setup = (options: {
  * inside the first, so a repo without `node_modules` reports only that, with
  * both fixes when it needs both. `null` for a repo without a `package.json`.
  */
-const analysis_setup_gap = (
+const analysis_setup_gap = async (
 	repo_dir: string,
-	exists: (path: string) => boolean,
-	read_file: (path: string) => string
-): { missing: string; fix: string } | null => {
-	if (!exists(join(repo_dir, 'package.json'))) return null;
-	const tsconfig_path = join(repo_dir, 'tsconfig.json');
-	const extends_kit = exists(tsconfig_path) && read_file(tsconfig_path).includes('$app/tsconfig');
-	if (!exists(join(repo_dir, 'node_modules'))) {
+	exists: GitopsSyncDeps['exists'],
+	read_file: GitopsSyncDeps['read_file']
+): Promise<{ missing: string; fix: string } | null> => {
+	if (!(await exists(posix_join(repo_dir, 'package.json')))) return null;
+	const tsconfig_path = posix_join(repo_dir, 'tsconfig.json');
+	const extends_kit =
+		(await exists(tsconfig_path)) && (await read_file(tsconfig_path)).includes('$app/tsconfig');
+	if (!(await exists(posix_join(repo_dir, 'node_modules')))) {
 		return {
 			missing: '`node_modules`',
 			fix: extends_kit ? '`npm install` then `gro sync`' : '`npm install`'
 		};
 	}
 	const kit_tsconfig = 'node_modules/$app/tsconfig.json';
-	if (extends_kit && !exists(join(repo_dir, kit_tsconfig))) {
+	if (extends_kit && !(await exists(posix_join(repo_dir, kit_tsconfig)))) {
 		return { missing: `\`${kit_tsconfig}\``, fix: '`gro sync`' };
 	}
 	return null;

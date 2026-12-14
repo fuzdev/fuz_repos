@@ -1,28 +1,23 @@
 import { format_error_detail } from '@fuzdev/gro/error_detail.ts';
-import { library_json_from_modules, type LibraryJson } from '@fuzdev/fuz_util/library_json.ts';
 import { PackageJson } from '@fuzdev/fuz_util/package_json.ts';
 import * as s from '@fuzdev/fuz_schema/schema.ts';
 import type { Result } from '@fuzdev/fuz_util/result.ts';
-import { Library } from '@fuzdev/fuz_ui/library.svelte.ts';
-import { existsSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { posix_join } from '@fuzdev/fuz_util/path.ts';
 import { TaskError } from '@fuzdev/gro';
-import { library_load_from_repo } from '@fuzdev/gro/library_load.ts';
 import type { FsPaths } from '@fuzdev/gro/fs_paths.ts';
-import type { SpawnProgram } from '@fuzdev/gro/spawn.ts';
-import type { Logger } from '@fuzdev/fuz_util/log.ts';
 import { map_concurrent_settled } from '@fuzdev/fuz_util/async.ts';
 
 import { gitops_config_leaked_private_repos } from './gitops_config.ts';
 import type { ReposEntryStatus, ReposStatusReport } from './repos_status.ts';
 import { GITOPS_CONCURRENCY_DEFAULT } from './gitops_constants.ts';
-import { cargo_toml_load } from './cargo_toml.ts';
+import { cargo_toml_parse } from './cargo_toml.ts';
+import { read_path_if_exists } from './fs_path_helpers.ts';
 import { to_repos_command } from './repos_status_load.ts';
 
 /**
- * Fully loaded local repo with `Library` and extracted dependency data.
- * Does not extend `LocalRepoPath` - `Library` is source of truth for name/repo_url/etc.
+ * A local repo loaded from its `package.json`, with extracted dependency data.
+ * Its name is `package_json.name`, and its URL the registry's, `entry.url`.
+ * `LocalRepoWithLibrary` adds the library metadata the dashboard renders.
  */
 export interface LocalRepo {
 	/**
@@ -33,8 +28,10 @@ export interface LocalRepo {
 	 * `repo_is_npm`.
 	 */
 	kind: 'npm' | 'cargo';
-	library: Library;
-	/** The repo's full `package.json` (with `dependencies`/`devDependencies`). */
+	/**
+	 * The repo's full `package.json` (with `dependencies`/`devDependencies`), or for a
+	 * `cargo` repo one made from its registry entry and `Cargo.toml`.
+	 */
 	package_json: PackageJson;
 	repo_dir: string;
 	/**
@@ -49,10 +46,10 @@ export interface LocalRepo {
 
 /**
  * A configured repo resolved through `repos status`: present on disk, before
- * its library is loaded. See `local_repos_resolve`.
+ * its `package.json` is loaded. See `local_repos_resolve`.
  */
 export interface LocalRepoPath {
-	/** The repo's registry key (for display/logging before `Library` is loaded). */
+	/** The repo's registry key (for display/logging before its `package.json` is loaded). */
 	repo_name: string;
 	/** The workspace root joined with the entry's `dir`. */
 	repo_dir: string;
@@ -98,7 +95,7 @@ export const local_repos_resolve = (options: {
 			);
 			continue;
 		}
-		const repo_dir = join(report.workspace, entry.dir);
+		const repo_dir = posix_join(report.workspace, entry.dir);
 		if (entry.kind === 'reference') {
 			problems.push(`\`${key}\` is a third-party reference, not an owned repo`);
 		} else if (entry.presence.kind === 'missing') {
@@ -134,87 +131,42 @@ export const local_repos_resolve = (options: {
 };
 
 /**
- * Options for loading resolved repos (`local_repo_load`, `local_repos_load`).
- */
-export type LocalRepoLoadOptions = {
-	log?: Logger;
-} & (
-	| {
-			/**
-			 * Whether an npm repo's library carries its modules. `true` runs gro's
-			 * `library_load_from_repo` — the svelte-docinfo analysis, cached at
-			 * `.gro/library.json` in the repo at a clean commit — for the dashboard,
-			 * which renders each repo's `source_json`. A `cargo` repo never has modules.
-			 */
-			modules: true;
-			/** Reads each repo's files and writes the analysis cache, from the task's root. */
-			fs_paths: FsPaths;
-			/** Reads each repo's commit and status for the analysis cache, built at the task's root. */
-			git: SpawnProgram;
-	  }
-	| {
-			/**
-			 * Reads the `package.json` alone into a `Library` with no modules, analyzing
-			 * and writing nothing: the publishing and dependency tasks read only the
-			 * package's name, version, and dependencies.
-			 */
-			modules: false;
-	  }
-);
-
-/**
- * Loads a resolved repo as its working tree sits (the tasks read where each
- * repo sits from `repos status`, and `repos sync` moves them). Moves no ref.
- *
- * 1. Loads `library_json`, with the module analysis or without it (`modules`)
- * 2. Creates `Library` and extracts dependency maps
+ * Loads a resolved repo from its `package.json` as its working tree sits (the tasks
+ * read where each repo sits from `repos status`, and `repos sync` moves them).
+ * Moves no ref, analyzes nothing, and writes nothing.
  *
  * A repo with a Rust `Cargo.toml` and no `package.json`, or only a private,
  * versionless one (a development root), loads as a dashboard-only `cargo`
  * repo instead.
  *
- * @throws {TaskError} if the `package.json` or the analysis fails
+ * @throws {TaskError} if the `package.json` is missing or invalid
  */
 export const local_repo_load = async (
-	options: LocalRepoLoadOptions & { local_repo_path: LocalRepoPath }
+	fs_paths: Pick<FsPaths, 'open_path'>,
+	local_repo_path: LocalRepoPath
 ): Promise<LocalRepo> => {
-	const { local_repo_path, log } = options;
-	const { entry, repo_dir, repo_name } = local_repo_path;
+	const { entry, repo_dir } = local_repo_path;
 
 	// A Rust repo whose `package.json` is absent, or only a private dev root with no `version`
-	// (tsv's), isn't an npm package and can't be analyzed as a library. Load it as a
-	// dashboard-only `cargo` repo (CI, PRs, identity) that publishing/analysis skips. Anything
-	// else falls through to the npm loader below, whose error covers a genuinely missing,
-	// unreadable, or versionless manifest.
-	if (
-		existsSync(join(repo_dir, 'Cargo.toml')) &&
-		(await package_json_is_absent_or_dev_root(repo_dir))
-	) {
-		return local_repo_load_cargo({ local_repo_path });
-	}
-
-	let library_json: LibraryJson;
+	// (tsv's), isn't an npm package. Load it as a dashboard-only `cargo` repo (CI, PRs, identity)
+	// that publishing/analysis skips. Anything else falls through to the npm loader below, whose
+	// error covers a genuinely missing, unreadable, or versionless manifest.
 	let package_json: PackageJson;
 	try {
-		({ library_json, package_json } = options.modules
-			? await library_load_from_repo({ fs_paths: options.fs_paths, git: options.git }, repo_dir, {
-					log
-				})
-			: await library_load_manifest(repo_dir));
+		const package_json_path = posix_join(repo_dir, 'package.json');
+		const [manifest, cargo_toml] = await Promise.all([
+			read_path_if_exists(fs_paths, package_json_path),
+			read_path_if_exists(fs_paths, posix_join(repo_dir, 'Cargo.toml'))
+		]);
+		if (cargo_toml !== null && manifest_is_absent_or_dev_root(manifest)) {
+			return to_cargo_local_repo(local_repo_path, cargo_toml);
+		}
+		package_json = parse_npm_manifest(manifest, package_json_path);
 	} catch (err) {
-		throw new TaskError(
-			`Failed to load library metadata for repo "${repo_name}" in ${repo_dir}: ${format_error_detail(err)}`
-		);
+		throw to_local_repo_load_error(local_repo_path, err);
 	}
-	const library = new Library(library_json);
 
-	const local_repo: LocalRepo = {
-		kind: 'npm',
-		library,
-		package_json,
-		repo_dir,
-		entry
-	};
+	const local_repo: LocalRepo = { kind: 'npm', package_json, repo_dir, entry };
 
 	// Extract dependencies from the full package_json
 	if (package_json.dependencies) {
@@ -231,16 +183,23 @@ export const local_repo_load = async (
 };
 
 /**
- * Whether a repo has no `package.json`, or one that's `private` with no
- * `version`: a development root that never publishes. An unreadable or
- * malformed manifest is neither, so the npm loader reports it.
+ * The error for a repo whose `package.json` or library can't be loaded, naming the repo.
  */
-const package_json_is_absent_or_dev_root = async (repo_dir: string): Promise<boolean> => {
-	const package_json_path = join(repo_dir, 'package.json');
-	if (!existsSync(package_json_path)) return true;
+export const to_local_repo_load_error = (local_repo_path: LocalRepoPath, err: unknown): TaskError =>
+	new TaskError(
+		`Failed to load library metadata for repo "${local_repo_path.repo_name}" in ${local_repo_path.repo_dir}: ${format_error_detail(err)}`
+	);
+
+/**
+ * Whether a repo has no `package.json`, or one that's `private` with no
+ * `version`: a development root that never publishes. A malformed manifest is
+ * neither, so the npm loader reports it.
+ */
+const manifest_is_absent_or_dev_root = (manifest: string | null): boolean => {
+	if (manifest === null) return true;
 	let parsed: unknown;
 	try {
-		parsed = JSON.parse(await readFile(package_json_path, 'utf8'));
+		parsed = JSON.parse(manifest);
 	} catch {
 		return false;
 	}
@@ -250,21 +209,15 @@ const package_json_is_absent_or_dev_root = async (repo_dir: string): Promise<boo
 };
 
 /**
- * Reads an npm repo's `package.json` into a `LibraryJson` with no modules,
- * validated as gro's `library_load_from_repo` validates it, without the
- * analysis or its cache.
+ * Parses an npm repo's `package.json`, validated as gro's `library_load_from_repo`
+ * validates it.
  */
-const library_load_manifest = async (
-	repo_dir: string
-): Promise<{ library_json: LibraryJson; package_json: PackageJson }> => {
-	const package_json_path = join(repo_dir, 'package.json');
-	const package_json = s.parse_or_throw(
-		PackageJson,
-		JSON.parse(await readFile(package_json_path, 'utf8'))
-	);
-	if (!package_json.name) throw Error(`missing \`name\` in ${package_json_path}`);
-	if (!package_json.version) throw Error(`missing \`version\` in ${package_json_path}`);
-	return { library_json: library_json_from_modules(package_json, []), package_json };
+const parse_npm_manifest = (manifest: string | null, path: string): PackageJson => {
+	if (manifest === null) throw Error(`missing ${path}`);
+	const package_json = s.parse_or_throw(PackageJson, JSON.parse(manifest));
+	if (!package_json.name) throw Error(`missing \`name\` in ${path}`);
+	if (!package_json.version) throw Error(`missing \`version\` in ${path}`);
+	return package_json;
 };
 
 /**
@@ -275,81 +228,47 @@ const library_load_manifest = async (
 export const repo_is_npm = (repo: LocalRepo): boolean => repo.kind === 'npm';
 
 /**
- * Loads a non-npm Rust repo as a dashboard-only `LocalRepo`. It has no
- * `package.json`, so there's no `svelte-docinfo` analysis and no npm dependency
- * graph — a lightweight `Library` is synthesized from its registry key and URL
- * (the identity the GitHub fetches use) plus the root `Cargo.toml`'s
- * best-effort version and description, which is what the dashboard renders
- * (CI status, PRs, identity). Marked `private` so it
+ * Makes a non-npm Rust repo's dashboard-only `LocalRepo`. It has no npm
+ * package and no npm dependency graph, so its `package_json` is made from its
+ * registry key and URL plus the root `Cargo.toml`'s best-effort version and
+ * description, which is what the dashboard renders. Marked `private` so it
  * never reads as an npm publish target, and tagged `cargo` so the publishing and
  * analysis paths skip it (see `repo_is_npm`).
  */
-const local_repo_load_cargo = async ({
-	local_repo_path
-}: {
-	local_repo_path: LocalRepoPath;
-}): Promise<LocalRepo> => {
+const to_cargo_local_repo = (local_repo_path: LocalRepoPath, cargo_toml: string): LocalRepo => {
 	const { entry, repo_dir, repo_name, repo_url } = local_repo_path;
 
-	const cargo = await cargo_toml_load(repo_dir);
+	const cargo = cargo_toml_parse(cargo_toml);
 
 	// Identity is the registry's: a root `Cargo.toml` may name a crate other
-	// than the repo (a workspace root's own test package), and the GitHub
-	// fetches derive the repo from this name.
+	// than the repo (a workspace root's own test package).
 	const package_json: PackageJson = {
 		name: repo_name,
-		version: cargo?.version ?? '0.0.0',
+		version: cargo.version ?? '0.0.0',
 		repository: repo_url,
 		private: true,
-		...(cargo?.description ? { description: cargo.description } : null)
+		...(cargo.description ? { description: cargo.description } : null)
 	};
 
-	const library = new Library(library_json_from_modules(package_json, []));
-
-	return {
-		kind: 'cargo',
-		library,
-		package_json,
-		repo_dir,
-		entry
-	};
+	return { kind: 'cargo', package_json, repo_dir, entry };
 };
 
 /**
- * Loads each resolved repo (`local_repo_load`), in order.
+ * Loads each resolved repo with `load`, at most `GITOPS_CONCURRENCY_DEFAULT` at once.
  *
+ * @param local_repo_paths - the repos to load
+ * @param load - loads one repo: `local_repo_load`, or a loader that adds to what it reads
+ * @returns the loaded repos, in the order given
  * @throws {TaskError} naming every repo that failed to load
  */
-export const local_repos_load = async ({
-	local_repo_paths,
-	parallel = true,
-	concurrency = GITOPS_CONCURRENCY_DEFAULT,
-	...load_options
-}: LocalRepoLoadOptions & {
-	local_repo_paths: Array<LocalRepoPath>;
-	parallel?: boolean;
-	concurrency?: number;
-}): Promise<Array<LocalRepo>> => {
-	if (!parallel) {
-		// sequential loading
-		const loaded: Array<LocalRepo> = [];
-		for (const local_repo_path of local_repo_paths) {
-			loaded.push(await local_repo_load({ ...load_options, local_repo_path }));
-		}
-		return loaded;
-	}
-
-	// Parallel loading with concurrency limit
-	const results = await map_concurrent_settled(
-		local_repo_paths,
-		concurrency,
-		async (local_repo_path) => {
-			return local_repo_load({ ...load_options, local_repo_path });
-		}
-	);
+export const local_repos_load = async <T extends LocalRepo>(
+	local_repo_paths: Array<LocalRepoPath>,
+	load: (local_repo_path: LocalRepoPath) => Promise<T>
+): Promise<Array<T>> => {
+	const results = await map_concurrent_settled(local_repo_paths, GITOPS_CONCURRENCY_DEFAULT, load);
 
 	// Check for failures and collect successes
-	const loaded: Array<LocalRepo> = [];
+	const loaded: Array<T> = [];
 	const errors: Array<{ repo_name: string; error: string }> = [];
 
 	for (let i = 0; i < results.length; i++) {

@@ -1,5 +1,5 @@
 import type { Logger } from '@fuzdev/fuz_util/log.ts';
-import { styleText as st } from 'node:util';
+import { st } from '@fuzdev/fuz_util/print.ts';
 
 /**
  * What the registry shows for one package version: the version is `listed`,

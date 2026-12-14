@@ -2,8 +2,6 @@ import { assert, describe, test } from 'vitest';
 import { assert_rejects } from '@fuzdev/fuz_util/testing.ts';
 import { fs } from '@fuzdev/gro/fs.ts';
 import { create_fs_paths } from '@fuzdev/gro/fs_paths.ts';
-import { cwd } from '@fuzdev/gro/cwd.ts';
-import { env } from '@fuzdev/gro/env.ts';
 import { GIT_LOCAL_PASS_ENV, to_git_program } from '@fuzdev/gro/git.ts';
 import { spawn } from '@fuzdev/gro/spawn.ts';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -16,7 +14,14 @@ import {
 	repo_is_npm,
 	type LocalRepoPath
 } from '#lib/local_repo.ts';
+import { local_repo_load_with_library } from '#lib/local_repo_library.ts';
 import { create_mock_repos_entry } from './test_helpers.ts';
+
+const fs_paths = create_fs_paths(fs);
+const library_deps = {
+	fs_paths,
+	git: to_git_program(spawn, { pass_env: GIT_LOCAL_PASS_ENV })
+};
 
 /** Builds a `LocalRepoPath` pointing at a real temp dir. */
 const temp_local_repo_path = (repo_dir: string, name = 'rust-repo'): LocalRepoPath => ({
@@ -34,15 +39,12 @@ describe('local_repo_load', () => {
 			// A workspace root has no `name` and (here) no `repository` — both fall back to the entry's.
 			writeFileSync(join(dir, 'Cargo.toml'), '[workspace.package]\nversion = "0.4.2"\n');
 
-			const repo = await local_repo_load({
-				local_repo_path: temp_local_repo_path(dir),
-				modules: false
-			});
+			const repo = await local_repo_load(fs_paths, temp_local_repo_path(dir));
 
 			assert.strictEqual(repo.kind, 'cargo');
 			assert.strictEqual(repo_is_npm(repo), false);
-			assert.strictEqual(repo.library.name, 'rust-repo'); // the registry key, not Cargo.toml
-			assert.strictEqual(repo.library.repo_url, 'https://github.com/test/rust-repo');
+			assert.strictEqual(repo.package_json.name, 'rust-repo'); // the registry key, not Cargo.toml
+			assert.strictEqual(repo.package_json.repository, 'https://github.com/test/rust-repo');
 			assert.strictEqual(repo.package_json.version, '0.4.2');
 			assert.strictEqual(repo.package_json.private, true);
 			// No npm dependency maps on a cargo repo.
@@ -62,15 +64,12 @@ describe('local_repo_load', () => {
 				'[package]\nname = "my_crate"\nversion = "1.2.3"\ndescription = "does a thing"\nrepository = "https://github.com/owner/my_crate"\n'
 			);
 
-			const repo = await local_repo_load({
-				local_repo_path: temp_local_repo_path(dir),
-				modules: false
-			});
+			const repo = await local_repo_load(fs_paths, temp_local_repo_path(dir));
 
 			assert.strictEqual(repo.kind, 'cargo');
 			// A root crate named unlike its repo (a workspace's test package) doesn't rename it.
-			assert.strictEqual(repo.library.name, 'rust-repo');
-			assert.strictEqual(repo.library.repo_url, 'https://github.com/test/rust-repo');
+			assert.strictEqual(repo.package_json.name, 'rust-repo');
+			assert.strictEqual(repo.package_json.repository, 'https://github.com/test/rust-repo');
 			assert.strictEqual(repo.package_json.version, '1.2.3');
 			assert.strictEqual(repo.package_json.description, 'does a thing');
 		} finally {
@@ -84,14 +83,11 @@ describe('local_repo_load', () => {
 			writeFileSync(join(dir, 'Cargo.toml'), '[workspace.package]\nversion = "0.9.0"\n');
 			writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'dev-root', private: true }));
 
-			const repo = await local_repo_load({
-				local_repo_path: temp_local_repo_path(dir),
-				modules: false
-			});
+			const repo = await local_repo_load(fs_paths, temp_local_repo_path(dir));
 
 			assert.strictEqual(repo.kind, 'cargo');
 			assert.strictEqual(repo_is_npm(repo), false);
-			assert.strictEqual(repo.library.name, 'rust-repo');
+			assert.strictEqual(repo.package_json.name, 'rust-repo');
 			assert.strictEqual(repo.package_json.version, '0.9.0');
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
@@ -112,10 +108,7 @@ describe('local_repo_load', () => {
 				})
 			);
 
-			const repo = await local_repo_load({
-				local_repo_path: temp_local_repo_path(dir),
-				modules: false
-			});
+			const repo = await local_repo_load(fs_paths, temp_local_repo_path(dir));
 
 			assert.strictEqual(repo.kind, 'npm');
 			assert.strictEqual(repo.package_json.version, '0.1.0');
@@ -129,17 +122,11 @@ describe('local_repo_load', () => {
 		try {
 			const local_repo_path = temp_local_repo_path(dir);
 			await assert_rejects(
-				() =>
-					local_repo_load({
-						local_repo_path,
-						modules: true,
-						fs_paths: create_fs_paths(fs, { cwd: cwd(), home: env.get('HOME') }),
-						git: to_git_program(spawn, { pass_env: GIT_LOCAL_PASS_ENV })
-					}),
+				() => local_repo_load_with_library(library_deps, local_repo_path),
 				/Failed to load library metadata/
 			);
 			await assert_rejects(
-				() => local_repo_load({ local_repo_path, modules: false }),
+				() => local_repo_load(fs_paths, local_repo_path),
 				/Failed to load library metadata/
 			);
 		} finally {
@@ -161,7 +148,7 @@ describe('local_repo_load without modules', () => {
 		writeFileSync(join(dir, 'src/lib/a.ts'), 'export const a = 1;\n');
 	};
 
-	test('reads the package.json alone, with no modules', async () => {
+	test('reads the package.json alone', async () => {
 		const dir = mkdtempSync(join(tmpdir(), 'gitops-npm-'));
 		try {
 			write_npm_repo(dir, {
@@ -172,14 +159,10 @@ describe('local_repo_load without modules', () => {
 				devDependencies: { '@test/dev': '>=0.2.0' },
 				peerDependencies: { '@test/peer': '>=0.1.0' }
 			});
-			const repo = await local_repo_load({
-				local_repo_path: temp_local_repo_path(dir, 'npm_repo'),
-				modules: false
-			});
+			const repo = await local_repo_load(fs_paths, temp_local_repo_path(dir, 'npm_repo'));
 			assert.strictEqual(repo.kind, 'npm');
-			assert.strictEqual(repo.library.name, '@test/npm_repo');
+			assert.strictEqual(repo.package_json.name, '@test/npm_repo');
 			assert.strictEqual(repo.package_json.version, '0.3.1');
-			assert.deepEqual(repo.library.source_json.modules, []);
 			assert.deepEqual([...repo.dependencies!], [['@test/dep', '^1.0.0']]);
 			assert.deepEqual([...repo.dev_dependencies!], [['@test/dev', '>=0.2.0']]);
 			assert.deepEqual([...repo.peer_dependencies!], [['@test/peer', '>=0.1.0']]);
@@ -193,12 +176,24 @@ describe('local_repo_load without modules', () => {
 		try {
 			write_npm_repo(dir, { name: '@test/npm_repo', repository: 'https://github.com/test/x' });
 			await assert_rejects(
-				() =>
-					local_repo_load({
-						local_repo_path: temp_local_repo_path(dir, 'npm_repo'),
-						modules: false
-					}),
+				() => local_repo_load(fs_paths, temp_local_repo_path(dir, 'npm_repo')),
 				/Failed to load library metadata for repo "npm_repo".*missing `version`/
+			);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	test('a package.json without a repository loads, and fails only with the library', async () => {
+		const dir = mkdtempSync(join(tmpdir(), 'gitops-npm-'));
+		try {
+			write_npm_repo(dir, { name: '@test/npm_repo', version: '0.1.0' });
+			const local_repo_path = temp_local_repo_path(dir, 'npm_repo');
+			const repo = await local_repo_load(fs_paths, local_repo_path);
+			assert.strictEqual(repo.package_json.name, '@test/npm_repo');
+			await assert_rejects(
+				() => local_repo_load_with_library(library_deps, local_repo_path),
+				/Failed to load library metadata for repo "npm_repo".*no `repository` URL/
 			);
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
@@ -215,39 +210,16 @@ describe('local_repos_load', () => {
 			writeFileSync(join(root, 'ok', 'Cargo.toml'), '[package]\nname = "ok"\n');
 			const err = await assert_rejects(
 				() =>
-					local_repos_load({
-						local_repo_paths: ['ok', 'bad-a', 'bad-b'].map((name) =>
-							temp_local_repo_path(join(root, name), name)
-						),
-						modules: false
-					}),
+					local_repos_load(
+						['ok', 'bad-a', 'bad-b'].map((name) => temp_local_repo_path(join(root, name), name)),
+						(local_repo_path) => local_repo_load(fs_paths, local_repo_path)
+					),
 				/Failed to load 2 repos/
 			);
 			assert.include(err.message, 'bad-a: ');
 			assert.include(err.message, 'bad-b: ');
 			assert.notInclude(err.message, 'ok: ');
 			assert.include(err.message, 'Failed to load library metadata');
-		} finally {
-			rmSync(root, { recursive: true, force: true });
-		}
-	});
-
-	test('sequential mode throws on the first failure', async () => {
-		const root = mkdtempSync(join(tmpdir(), 'gitops-load-'));
-		try {
-			for (const name of ['bad-a', 'bad-b']) mkdirSync(join(root, name));
-			const err = await assert_rejects(
-				() =>
-					local_repos_load({
-						local_repo_paths: ['bad-a', 'bad-b'].map((name) =>
-							temp_local_repo_path(join(root, name), name)
-						),
-						modules: false,
-						parallel: false
-					}),
-				/Failed to load library metadata for repo "bad-a"/
-			);
-			assert.notInclude(err.message, 'bad-b');
 		} finally {
 			rmSync(root, { recursive: true, force: true });
 		}

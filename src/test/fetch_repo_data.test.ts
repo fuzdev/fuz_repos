@@ -1,8 +1,12 @@
 import { assert, describe, test } from 'vitest';
 
 import { fetch_repo_data } from '#lib/fetch_repo_data.ts';
-import type { LocalRepo } from '#lib/local_repo.ts';
-import { create_mock_repo, create_mock_repos_entry, create_stream_log } from './test_helpers.ts';
+import type { LocalRepoWithLibrary } from '#lib/local_repo_library.ts';
+import {
+	create_mock_repo_with_library,
+	create_mock_repos_entry,
+	create_stream_log
+} from './test_helpers.ts';
 
 const json_response = (body: unknown, status = 200): Response =>
 	new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -28,11 +32,22 @@ const create_fetch = (
 	return Object.assign<typeof globalThis.fetch, { urls: Array<string> }>(fetch, { urls });
 };
 
-const create_repo = (name: string, ci = true): LocalRepo => {
-	const repo = create_mock_repo({ name });
+const create_repo = (name: string, ci = true): LocalRepoWithLibrary => {
+	const repo = create_mock_repo_with_library({ name });
 	repo.entry = create_mock_repos_entry({ key: name, ci });
 	return repo;
 };
+
+test("asks GitHub for the registry URL's repo, not the package's name", async () => {
+	const repo = create_mock_repo_with_library({ name: '@scope/pkg' });
+	repo.entry = create_mock_repos_entry({ key: 'repo_key' });
+	const fetch = create_fetch({});
+	await fetch_repo_data({ local_repos: [repo], delay: 0, fetch });
+	assert.deepEqual(fetch.urls, [
+		'https://api.github.com/repos/test/repo_key/commits/main/check-runs',
+		'https://api.github.com/repos/test/repo_key/pulls'
+	]);
+});
 
 describe('fetch_repo_data CI status', () => {
 	test('a repo without CI is not asked for check runs, and nothing is logged', async () => {

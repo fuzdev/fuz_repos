@@ -1,5 +1,7 @@
 import type { Logger } from '@fuzdev/fuz_util/log.ts';
-import { writeFile } from 'node:fs/promises';
+import type { FsPaths } from '@fuzdev/gro/fs_paths.ts';
+
+import { write_path } from './fs_path_helpers.ts';
 
 export type OutputFormat = 'stdout' | 'json' | 'markdown';
 
@@ -76,9 +78,11 @@ export const route_human_output = (log: Logger, machine: boolean): WriteStdout =
  * - json: Stringified JSON
  * - markdown: Formatted markdown text
  *
+ * @param fs_paths - opens `outfile`
  * @throws {Error} if stdout format used with `outfile`, or if logger missing for stdout
  */
 export const format_and_output = async <T>(
+	fs_paths: Pick<FsPaths, 'open_path'>,
 	data: T,
 	formatters: OutputFormatters<T>,
 	options: OutputOptions
@@ -102,7 +106,7 @@ export const format_and_output = async <T>(
 
 	// Output to file or stdout
 	if (outfile) {
-		await writeFile(outfile, content);
+		await write_path(fs_paths, outfile, content);
 		log?.info(`Output written to ${outfile}`);
 	} else {
 		// Write raw to stdout in one shot. Routing through `log` would prefix every

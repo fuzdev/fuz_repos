@@ -7,11 +7,6 @@
  */
 
 /**
- * Default path to the gitops configuration file.
- */
-export const GITOPS_CONFIG_PATH_DEFAULT = 'gitops.config.ts';
-
-/**
  * Default number of repos to process concurrently during parallel operations.
  */
 export const GITOPS_CONCURRENCY_DEFAULT = 5;

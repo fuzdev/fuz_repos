@@ -14,7 +14,7 @@ fuz_repos is an alternative to the monorepo pattern that more loosely couples re
 With fuz_repos you can:
 
 - dynamically compose repos
-- fetch metadata about collections of repos and import it as typesafe JSON (`repos.ts`, written by `gro task src/lib/gitops_sync.task.ts`)
+- fetch metadata about collections of repos and import it as typesafe JSON (`repos.ts`, written by `gro task src/tasks/gitops_sync.task.ts`)
 - publish a generated docs website for your collections of repos
 - import its components to view and interact with repo collection metadata
 - publish metadata about your collections of repos to the web for other users and tools
@@ -68,30 +68,32 @@ npm i -D @fuzdev/fuz_repos
   or a [fine-grained GitHub token (beta)](https://github.com/settings/tokens?type=beta)
   (with `"Public Repositories (read-only)"` selected)
   in either `process.env`, a project-local `.env`, or the parent directory at `../.env`
-  (`gro task src/lib/gitops_sync.task.ts` requires it, and you'll need to select options to support private repos)
-- re-export the gitops tasks by creating files in `src/lib/`:
+  (`gro task src/tasks/gitops_sync.task.ts` requires it, and you'll need to select options to support private repos)
+- make the tasks you want in files under `src/tasks/`, each passing your config and the handles
+  the task works through, so your own code decides which programs run and what environment they see:
 
   ```ts
-  // gitops_sync.task.ts
-  export * from '@fuzdev/fuz_repos/gitops_sync.task.ts';
+  // src/tasks/gitops_plan.task.ts
+  import { fs } from '@fuzdev/gro/fs.ts';
+  import { create_fs_paths } from '@fuzdev/gro/fs_paths.ts';
+  import { spawn } from '@fuzdev/gro/spawn.ts';
+  import { create_gitops_plan_task } from '@fuzdev/fuz_repos/gitops_plan_task.ts';
+  import { REPOS_PROGRAM_OPTIONS } from '@fuzdev/fuz_repos/operations_defaults.ts';
 
-  // gitops_analyze.task.ts
-  export * from '@fuzdev/fuz_repos/gitops_analyze.task.ts';
+  import config from '../../gitops.config.ts';
 
-  // gitops_plan.task.ts
-  export * from '@fuzdev/fuz_repos/gitops_plan.task.ts';
-
-  // gitops_release.task.ts
-  export * from '@fuzdev/fuz_repos/gitops_release.task.ts';
-
-  // gitops_validate.task.ts
-  export * from '@fuzdev/fuz_repos/gitops_validate.task.ts';
-
-  // gitops_run.task.ts
-  export * from '@fuzdev/fuz_repos/gitops_run.task.ts';
+  export const task = create_gitops_plan_task(() => ({
+  	config,
+  	fs_paths: create_fs_paths(fs),
+  	repos: spawn.find('repos', REPOS_PROGRAM_OPTIONS)
+  }));
   ```
 
-- run `gro task src/lib/gitops_sync.task.ts` to generate the dashboard's data from the repos
+  `gitops_analyze` and `gitops_validate` take the same, and [`src/tasks/`](/src/tasks) has all six
+  to copy, with `#lib/` in place of `@fuzdev/fuz_repos/`. `gitops_run` also takes a shell,
+  `gitops_release` takes git and npm, and `gitops_sync` takes git and the GitHub token
+
+- run `gro task src/tasks/gitops_sync.task.ts` to generate the dashboard's data from the repos
 
 ## Architecture
 
@@ -110,9 +112,9 @@ See [CLAUDE.md](CLAUDE.md#architecture) for detailed documentation.
 ### Running commands across repos
 
 ```bash
-gro task src/lib/gitops_run.task.ts "npm test"                  # run tests in all repos (parallel, concurrency: 5)
-gro task src/lib/gitops_run.task.ts "npm audit" --concurrency 3 # limit parallelism
-gro task src/lib/gitops_run.task.ts "git status" --format json  # JSON output for scripting
+gro task src/tasks/gitops_run.task.ts "npm test"                  # run tests in all repos (parallel, concurrency: 5)
+gro task src/tasks/gitops_run.task.ts "npm audit" --concurrency 3 # limit parallelism
+gro task src/tasks/gitops_run.task.ts "git status" --format json  # JSON output for scripting
 ```
 
 **Features:**
@@ -126,9 +128,9 @@ gro task src/lib/gitops_run.task.ts "git status" --format json  # JSON output fo
 ### Generating the dashboard's data
 
 ```bash
-gro task src/lib/gitops_sync.task.ts               # fetch, check each repo, then write repos.json + repos.ts
-gro task src/lib/gitops_sync.task.ts --check       # the readiness report alone: no fetch, no token, nothing written
-gro task src/lib/gitops_sync.task.ts --allow_dirty # read repos off their branch, dirty, or mid-operation as they sit, warning instead
+gro task src/tasks/gitops_sync.task.ts               # fetch, check each repo, then write repos.json + repos.ts
+gro task src/tasks/gitops_sync.task.ts --check       # the readiness report alone: no fetch, no token, nothing written
+gro task src/tasks/gitops_sync.task.ts --allow_dirty # read repos off their branch, dirty, or mid-operation as they sit, warning instead
 ```
 
 It reads each repo as it sits and never moves or installs one (`repos sync`
@@ -140,10 +142,10 @@ one behind origin.
 ### Diagnostic commands (read-only)
 
 ```bash
-gro task src/lib/gitops_validate.task.ts           # run all validation checks (analyze + plan + CI reconcile)
-gro task src/lib/gitops_analyze.task.ts            # analyze dependency graph, levels, and cycles
-gro task src/lib/gitops_plan.task.ts               # the release's waves, version changes, and cascades, offline
-gro task src/lib/gitops_release.task.ts            # preview a release step: the rewrites it would commit and the wave to publish
+gro task src/tasks/gitops_validate.task.ts           # run all validation checks (analyze + plan + CI reconcile)
+gro task src/tasks/gitops_analyze.task.ts            # analyze dependency graph, levels, and cycles
+gro task src/tasks/gitops_plan.task.ts               # the release's waves, version changes, and cascades, offline
+gro task src/tasks/gitops_release.task.ts            # preview a release step: the rewrites it would commit and the wave to publish
 ```
 
 These read each repo's working tree exactly as it sits on disk — no branch
@@ -160,9 +162,9 @@ and the publishing is yours: `gro publish` in each repo, inside one npm 2FA
 window. The tool steps between waves:
 
 ```bash
-gro task src/lib/gitops_release.task.ts --wetrun         # rewrite released dependencies' dependents, name the wave to publish
+gro task src/tasks/gitops_release.task.ts --wetrun         # rewrite released dependencies' dependents, name the wave to publish
 # publish the wave it names
-gro task src/lib/gitops_release.task.ts --wetrun --wait  # wait out the registry, then the same for the next wave
+gro task src/tasks/gitops_release.task.ts --wetrun --wait  # wait out the registry, then the same for the next wave
 ```
 
 Each step derives where the release stands from what it observes — changesets,
@@ -205,7 +207,7 @@ and the [Fuz template](https://github.com/fuzdev/fuz_template).
 
 TODO
 
-- figure out better automation than manually running `gro task src/lib/gitops_sync.task.ts`
+- figure out better automation than manually running `gro task src/tasks/gitops_sync.task.ts`
 - show the rate limit info
 - think about how fuz_repos could use both GitHub Actions and
   [Forgejo Actions](https://forgejo.org/docs/v1.20/user/actions/)

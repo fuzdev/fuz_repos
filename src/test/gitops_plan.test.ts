@@ -3,8 +3,10 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as s from '@fuzdev/fuz_schema/schema.ts';
+import { fs } from '@fuzdev/gro/fs.ts';
+import { create_fs_paths } from '@fuzdev/gro/fs_paths.ts';
 
-import { Args, run_gitops_plan, type GitopsPlanDeps } from '#lib/gitops_plan.task.ts';
+import { GitopsPlanTaskArgs, run_gitops_plan, type GitopsPlanDeps } from '#lib/gitops_plan_task.ts';
 import type { LocalRepo } from '#lib/local_repo.ts';
 import {
 	create_mock_gitops_ops,
@@ -32,13 +34,18 @@ const create_repos = (): Array<LocalRepo> => {
 
 const create_deps = (): GitopsPlanDeps => ({
 	load_repos: async () => ({ local_repos: create_repos() }),
-	changeset_ops: create_mock_gitops_ops().changeset
+	changeset_ops: create_mock_gitops_ops().changeset,
+	fs_paths: create_fs_paths(fs)
 });
 
 describe('run_gitops_plan machine output', () => {
 	test('--format json: stdout carries the plan document alone', async () => {
 		const log = create_stream_log();
-		await run_gitops_plan(s.parse_or_throw(Args, { format: 'json' }), log, create_deps());
+		await run_gitops_plan(
+			s.parse_or_throw(GitopsPlanTaskArgs, { format: 'json' }),
+			log,
+			create_deps()
+		);
 		assert.strictEqual(log.stdout.length, 1);
 		const plan = JSON.parse(log.stdout[0]!);
 		assert.deepEqual(plan.waves, [['a'], ['b']]);
@@ -50,7 +57,11 @@ describe('run_gitops_plan machine output', () => {
 
 	test('--format markdown: stdout carries the markdown alone', async () => {
 		const log = create_stream_log();
-		await run_gitops_plan(s.parse_or_throw(Args, { format: 'markdown' }), log, create_deps());
+		await run_gitops_plan(
+			s.parse_or_throw(GitopsPlanTaskArgs, { format: 'markdown' }),
+			log,
+			create_deps()
+		);
 		assert.strictEqual(log.stdout.length, 1);
 		assert.ok(log.stdout[0]!.startsWith('# Publishing Plan'));
 	});
@@ -61,7 +72,7 @@ describe('run_gitops_plan machine output', () => {
 			const outfile = join(dir, 'plan.json');
 			const log = create_stream_log();
 			await run_gitops_plan(
-				s.parse_or_throw(Args, { format: 'json', outfile }),
+				s.parse_or_throw(GitopsPlanTaskArgs, { format: 'json', outfile }),
 				log,
 				create_deps()
 			);
@@ -75,7 +86,7 @@ describe('run_gitops_plan machine output', () => {
 
 	test('the human format logs on stdout', async () => {
 		const log = create_stream_log();
-		await run_gitops_plan(s.parse_or_throw(Args, {}), log, create_deps());
+		await run_gitops_plan(s.parse_or_throw(GitopsPlanTaskArgs, {}), log, create_deps());
 		assert.ok(log.stdout.some((l) => l.includes('Generating multi-repo publishing plan')));
 	});
 });

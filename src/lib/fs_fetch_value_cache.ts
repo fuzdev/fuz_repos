@@ -1,14 +1,14 @@
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { posix_dirname, posix_join } from '@fuzdev/fuz_util/path.ts';
+import type { FsPaths } from '@fuzdev/gro/fs_paths.ts';
 import { create_paths } from '@fuzdev/gro/paths.ts';
-import { cwd } from '@fuzdev/gro/cwd.ts';
 import { format_file } from '@fuzdev/gro/format_file.ts';
 import {
 	deserialize_cache,
 	serialize_cache,
 	type FetchValueCache
 } from '@fuzdev/fuz_util/fetch.ts';
-import { existsSync } from 'node:fs';
+
+import { read_path_if_exists, write_path } from './fs_path_helpers.ts';
 
 // TODO upstream to Gro probably, and rename/redesign?
 
@@ -30,23 +30,27 @@ export interface FetchCache {
  * Uses `structuredClone` to track changes - only writes to disk if data modified.
  * Formatted with gro's `format_file` before writing for version control friendliness.
  *
+ * @param fs_paths - opens the cache file
  * @param name - cache filename (without .json extension)
  * @param dir - cache directory (defaults to `.gro/build/fetch/`)
  * @returns cache object with Map-based data and `save()` method
  */
 export const create_fs_fetch_value_cache = async (
+	fs_paths: Pick<FsPaths, 'open_path' | 'project'>,
 	name: string,
-	dir = join(create_paths(cwd()).build, 'fetch')
+	dir = posix_join(create_paths(fs_paths.project.path).build, 'fetch')
 ): Promise<FetchCache> => {
-	const data_path = join(dir, name + '.json');
+	const data_path = posix_join(dir, name + '.json');
 	let data: FetchValueCache;
-	if (existsSync(data_path)) {
+	const cached = await read_path_if_exists(fs_paths, data_path);
+	if (cached !== null) {
 		try {
-			data = deserialize_cache(await readFile(data_path, 'utf8')); // TODO pass schema to parse so failures invalidate the cache
+			data = deserialize_cache(cached); // TODO pass schema to parse so failures invalidate the cache
 		} catch (_err) {
 			// something went wrong, maybe the data format changed, so clear the cache
 			data = new Map();
-			await rm(data_path);
+			const opened = await fs_paths.open_path(data_path);
+			await opened.dir.remove(opened.path);
 		}
 	} else {
 		data = new Map();
@@ -59,8 +63,9 @@ export const create_fs_fetch_value_cache = async (
 			if (deep_equal_maps(initial, data)) {
 				return false; // no changes to save
 			}
-			await mkdir(dirname(data_path), { recursive: true });
-			await writeFile(data_path, format_file(serialize_cache(data), { lang: 'json' }));
+			const opened = await fs_paths.open_path(posix_dirname(data_path));
+			if (opened.path) await opened.dir.mkdir(opened.path, { recursive: true });
+			await write_path(fs_paths, data_path, format_file(serialize_cache(data), { lang: 'json' }));
 			return true;
 		}
 	};

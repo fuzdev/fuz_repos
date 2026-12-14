@@ -12,8 +12,8 @@
  * @module
  */
 
-import { existsSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import type { FsPaths } from '@fuzdev/gro/fs_paths.ts';
+import { posix_join } from '@fuzdev/fuz_util/path.ts';
 
 /** How a repo's declared `ci` diverges from its workflow files on disk. */
 export type CiDriftKind =
@@ -60,10 +60,16 @@ export const reconcile_ci = (repos: Array<CiReconcileInput>): Array<CiDrift> => 
 
 /**
  * Whether a local repo directory contains at least one GitHub Actions workflow.
- * @param repo_dir - absolute or cwd-relative path to the repo's local directory
+ * @param repo_dir - absolute or project-relative path to the repo's local directory
  */
-export const repo_has_workflows = (repo_dir: string): boolean => {
-	const workflows_dir = join(repo_dir, '.github', 'workflows');
-	if (!existsSync(workflows_dir)) return false;
-	return readdirSync(workflows_dir).some((file) => file.endsWith('.yml') || file.endsWith('.yaml'));
+export const repo_has_workflows = async (
+	fs_paths: Pick<FsPaths, 'open_dir_path'>,
+	repo_dir: string
+): Promise<boolean> => {
+	const dir = await fs_paths.open_dir_path(posix_join(repo_dir, '.github', 'workflows'));
+	if (dir === null) return false;
+	for await (const { name } of dir.list()) {
+		if (name.endsWith('.yml') || name.endsWith('.yaml')) return true;
+	}
+	return false;
 };

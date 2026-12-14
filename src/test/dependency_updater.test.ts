@@ -31,7 +31,7 @@ const to_updates = (repo: LocalRepo, versions: Map<string, string>): Array<Depen
 			if (current === undefined) continue;
 			listed = true;
 			updates.push({
-				dependent_package: repo.library.name,
+				dependent_package: repo.package_json.name,
 				updated_dependency: name,
 				current_version: current,
 				new_version: version,
@@ -42,7 +42,7 @@ const to_updates = (repo: LocalRepo, versions: Map<string, string>): Array<Depen
 		// a dependency the repo doesn't list still reaches the rewrite, which skips it
 		if (!listed) {
 			updates.push({
-				dependent_package: repo.library.name,
+				dependent_package: repo.package_json.name,
 				updated_dependency: name,
 				current_version: '0.0.0',
 				new_version: version,
@@ -122,7 +122,11 @@ describe('dependency_updater', () => {
 			const updates = new Map([['dep-a', '1.1.0']]);
 			const git_ops = create_trackable_git_ops();
 
-			await update_package_json(repo, to_updates(repo, updates), { git_ops, fs_ops: fs });
+			await update_package_json(repo, to_updates(repo, updates), {
+				git_ops,
+				fs_ops: fs,
+				npm_ops: create_mock_npm_ops()
+			});
 
 			const updated = fs.get(package_json_path);
 			assert.ok(updated !== undefined);
@@ -160,7 +164,11 @@ describe('dependency_updater', () => {
 			const updates = new Map([['dev-a', '2.0.0']]);
 			const git_ops = create_trackable_git_ops();
 
-			await update_package_json(repo, to_updates(repo, updates), { git_ops, fs_ops: fs });
+			await update_package_json(repo, to_updates(repo, updates), {
+				git_ops,
+				fs_ops: fs,
+				npm_ops: create_mock_npm_ops()
+			});
 
 			const updated = fs.get(package_json_path);
 			const parsed = JSON.parse(updated!);
@@ -195,7 +203,11 @@ describe('dependency_updater', () => {
 			const updates = new Map([['peer-a', '3.1.0']]);
 			const git_ops = create_trackable_git_ops();
 
-			await update_package_json(repo, to_updates(repo, updates), { git_ops, fs_ops: fs });
+			await update_package_json(repo, to_updates(repo, updates), {
+				git_ops,
+				fs_ops: fs,
+				npm_ops: create_mock_npm_ops()
+			});
 
 			const updated = fs.get(package_json_path);
 			const parsed = JSON.parse(updated!);
@@ -233,7 +245,8 @@ describe('dependency_updater', () => {
 			await update_package_json(repo, to_updates(repo, updates), {
 				strategy: 'tilde',
 				git_ops,
-				fs_ops: fs
+				fs_ops: fs,
+				npm_ops: create_mock_npm_ops()
 			});
 
 			const updated = fs.get(package_json_path);
@@ -272,7 +285,8 @@ describe('dependency_updater', () => {
 			await update_package_json(repo, to_updates(repo, updates), {
 				strategy: 'exact',
 				git_ops,
-				fs_ops: fs
+				fs_ops: fs,
+				npm_ops: create_mock_npm_ops()
 			});
 
 			const updated = fs.get(package_json_path);
@@ -308,7 +322,11 @@ describe('dependency_updater', () => {
 			const updates = new Map([['@fuzdev/fuz_util', '0.39.0']]);
 			const git_ops = create_trackable_git_ops();
 
-			await update_package_json(repo, to_updates(repo, updates), { git_ops, fs_ops: fs });
+			await update_package_json(repo, to_updates(repo, updates), {
+				git_ops,
+				fs_ops: fs,
+				npm_ops: create_mock_npm_ops()
+			});
 
 			const updated = fs.get(package_json_path);
 			const parsed = JSON.parse(updated!);
@@ -346,7 +364,8 @@ describe('dependency_updater', () => {
 			await update_package_json(repo, to_updates(repo, updates), {
 				strategy: 'gte',
 				git_ops,
-				fs_ops: fs
+				fs_ops: fs,
+				npm_ops: create_mock_npm_ops()
 			});
 
 			const updated = fs.get(package_json_path);
@@ -394,7 +413,11 @@ describe('dependency_updater', () => {
 			]);
 			const git_ops = create_trackable_git_ops();
 
-			await update_package_json(repo, to_updates(repo, updates), { git_ops, fs_ops: fs });
+			await update_package_json(repo, to_updates(repo, updates), {
+				git_ops,
+				fs_ops: fs,
+				npm_ops: create_mock_npm_ops()
+			});
 
 			const updated = fs.get(package_json_path);
 			const parsed = JSON.parse(updated!);
@@ -427,7 +450,11 @@ describe('dependency_updater', () => {
 			const updates = new Map([['dep-a', '1.1.0']]);
 			const git_ops = create_trackable_git_ops();
 
-			await update_package_json(repo, to_updates(repo, updates), { git_ops, fs_ops: fs });
+			await update_package_json(repo, to_updates(repo, updates), {
+				git_ops,
+				fs_ops: fs,
+				npm_ops: create_mock_npm_ops()
+			});
 
 			const updated = fs.get(package_json_path);
 			assert.ok(updated!.includes('\n\t"name"'));
@@ -452,7 +479,11 @@ describe('dependency_updater', () => {
 			const updates = new Map([['dep-a', '1.1.0']]);
 			const git_ops = create_trackable_git_ops();
 
-			await update_package_json(repo, to_updates(repo, updates), { git_ops, fs_ops: fs });
+			await update_package_json(repo, to_updates(repo, updates), {
+				git_ops,
+				fs_ops: fs,
+				npm_ops: create_mock_npm_ops()
+			});
 
 			package_json.dependencies['dep-a'] = '^1.1.0';
 			assert.strictEqual(fs.get(package_json_path), JSON.stringify(package_json, null, 2) + '\n');
@@ -482,7 +513,11 @@ describe('dependency_updater', () => {
 			const updates = new Map([['dep-a', '1.1.0']]);
 			const git_ops = create_trackable_git_ops();
 
-			await update_package_json(repo, to_updates(repo, updates), { git_ops, fs_ops: fs });
+			await update_package_json(repo, to_updates(repo, updates), {
+				git_ops,
+				fs_ops: fs,
+				npm_ops: create_mock_npm_ops()
+			});
 
 			assert.ok(git_ops.added_files.includes('package.json'));
 			assert.strictEqual(git_ops.commits.length, 1);
@@ -518,7 +553,8 @@ describe('dependency_updater', () => {
 			await update_package_json(repo, to_updates(repo, updates), {
 				changeset: true,
 				git_ops,
-				fs_ops: fs
+				fs_ops: fs,
+				npm_ops: create_mock_npm_ops()
 			});
 
 			assert.strictEqual(git_ops.committed_files.length, 1);
@@ -538,7 +574,11 @@ describe('dependency_updater', () => {
 			const updates: Map<string, string> = new Map();
 			const git_ops = create_trackable_git_ops();
 
-			await update_package_json(repo, to_updates(repo, updates), { git_ops, fs_ops: fs });
+			await update_package_json(repo, to_updates(repo, updates), {
+				git_ops,
+				fs_ops: fs,
+				npm_ops: create_mock_npm_ops()
+			});
 
 			assert.strictEqual(git_ops.added_files.length, 0);
 			assert.strictEqual(git_ops.commits.length, 0);
@@ -569,7 +609,11 @@ describe('dependency_updater', () => {
 			const updates = new Map([['dep-b', '2.0.0']]);
 			const git_ops = create_trackable_git_ops();
 
-			await update_package_json(repo, to_updates(repo, updates), { git_ops, fs_ops: fs });
+			await update_package_json(repo, to_updates(repo, updates), {
+				git_ops,
+				fs_ops: fs,
+				npm_ops: create_mock_npm_ops()
+			});
 
 			assert.strictEqual(git_ops.commits.length, 0);
 		});
@@ -595,7 +639,8 @@ describe('dependency_updater', () => {
 
 			await update_package_json(repo, to_updates(repo, new Map([['lib', '1.1.0']])), {
 				git_ops,
-				fs_ops: fs
+				fs_ops: fs,
+				npm_ops: create_mock_npm_ops()
 			});
 
 			const parsed = JSON.parse(fs.get(package_json_path)!);
@@ -625,7 +670,8 @@ describe('dependency_updater', () => {
 
 			await update_package_json(repo, to_updates(repo, new Map([['lib', '0.55.0']])), {
 				git_ops,
-				fs_ops: fs
+				fs_ops: fs,
+				npm_ops: create_mock_npm_ops()
 			});
 
 			const parsed = JSON.parse(fs.get(package_json_path)!);
@@ -654,7 +700,8 @@ describe('dependency_updater', () => {
 
 			await update_package_json(repo, to_updates(repo, new Map([['lib', '1.1.0']])), {
 				git_ops,
-				fs_ops: fs
+				fs_ops: fs,
+				npm_ops: create_mock_npm_ops()
 			});
 
 			assert.strictEqual(fs.get(package_json_path), content);
@@ -679,7 +726,8 @@ describe('dependency_updater', () => {
 				await update_package_json(repo, to_updates(repo, new Map([['lib', '1.1.0']])), {
 					changeset: true,
 					git_ops,
-					fs_ops: fs
+					fs_ops: fs,
+					npm_ops: create_mock_npm_ops()
 				});
 			} catch (e) {
 				error = e;

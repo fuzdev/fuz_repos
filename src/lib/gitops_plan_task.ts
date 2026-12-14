@@ -1,17 +1,19 @@
 import type { Task } from '@fuzdev/gro';
+import type { FsPaths } from '@fuzdev/gro/fs_paths.ts';
 import type { Logger } from '@fuzdev/fuz_util/log.ts';
 import * as s from '@fuzdev/fuz_schema/schema.ts';
 import { meta } from '@fuzdev/fuz_schema/meta.ts';
-import { styleText as st } from 'node:util';
+import { st } from '@fuzdev/fuz_util/print.ts';
 
 import {
 	get_gitops_ready,
 	log_readiness_block,
-	type ResolveGitopsReposOptions
+	type GitopsTaskDeps,
+	type LoadGitopsReposOptions
 } from './gitops_task_helpers.ts';
 import type { LocalRepo } from './local_repo.ts';
 import type { ChangesetOperations } from './operations.ts';
-import { default_changeset_operations } from './operations_defaults.ts';
+import { create_changeset_operations, create_repos_operations } from './operations_defaults.ts';
 import {
 	generate_publishing_plan,
 	version_change_kind,
@@ -30,16 +32,9 @@ import {
 	route_human_output,
 	type OutputFormatters
 } from './output_helpers.ts';
-import { GITOPS_CONFIG_PATH_DEFAULT } from './gitops_constants.ts';
 
-/** @nodocs */
-export const Args = s.object({
-	config: s.with_default(
-		meta(s.string, {
-			description: 'path to the gitops config file, absolute or relative to the cwd'
-		}),
-		GITOPS_CONFIG_PATH_DEFAULT
-	),
+/** The args of the task made by `create_gitops_plan_task`. */
+export const GitopsPlanTaskArgs = s.object({
 	registry: s.optional(
 		meta(s.string, {
 			description:
@@ -53,28 +48,31 @@ export const Args = s.object({
 	outfile: s.optional(meta(s.string, { description: 'write output to file instead of logging' })),
 	verbose: s.with_default(meta(s.boolean, { description: 'show additional details' }), false)
 });
-export type Args = s.Infer<typeof Args>;
+export type GitopsPlanTaskArgs = s.Infer<typeof GitopsPlanTaskArgs>;
 
 /**
- * Generate a publishing plan showing what a release would publish, offline: the
+ * Makes the task that shows what a release would publish, offline: the
  * waves, version changes, dependency updates, and breaking change cascades.
  * It asks no registry, so every current version counts as released;
- * `gro task src/lib/gitops_release.task.ts` plans from what the registry shows.
+ * `create_gitops_release_task`'s plans from what the registry shows.
  *
- * Usage:
- *   `gro task src/lib/gitops_plan.task.ts`
- *   `gro task src/lib/gitops_plan.task.ts --registry ../repos.toml`
- *   `gro task src/lib/gitops_plan.task.ts --config ./custom.config.ts`
- *
- * @nodocs
+ * @param get_deps - opens the task's handles, called when it runs, so its help needs none
  */
-export const task: Task<Args> = {
+export const create_gitops_plan_task = (
+	get_deps: () => GitopsTaskDeps
+): Task<GitopsPlanTaskArgs> => ({
 	summary: 'generate a publishing plan based on changesets',
-	Args,
-	run: async ({ task_args, log }): Promise<void> => {
-		await run_gitops_plan(task_args, log);
+	Args: GitopsPlanTaskArgs,
+	run: async ({ task_args, log }) => {
+		const { config, fs_paths, repos } = get_deps();
+		const repos_ops = create_repos_operations(repos);
+		await run_gitops_plan(task_args, log, {
+			load_repos: (options) => get_gitops_ready({ repos_ops, fs_paths }, { ...options, config }),
+			changeset_ops: create_changeset_operations(fs_paths),
+			fs_paths
+		});
 	}
-};
+});
 
 /**
  * The side effects `run_gitops_plan` reaches through, injectable for tests.
@@ -83,18 +81,15 @@ export const task: Task<Args> = {
  */
 export interface GitopsPlanDeps {
 	/** Loads the configured repos as they sit (`get_gitops_ready`). */
-	load_repos: (options: ResolveGitopsReposOptions) => Promise<{ local_repos: Array<LocalRepo> }>;
+	load_repos: (options: LoadGitopsReposOptions) => Promise<{ local_repos: Array<LocalRepo> }>;
 	/** Reads each repo's changesets for the plan. */
 	changeset_ops: ChangesetOperations;
+	/** Opens `--outfile`. */
+	fs_paths: Pick<FsPaths, 'open_path'>;
 }
 
-const default_gitops_plan_deps: GitopsPlanDeps = {
-	load_repos: get_gitops_ready,
-	changeset_ops: default_changeset_operations
-};
-
 /**
- * Runs `gro task src/lib/gitops_plan.task.ts`: loads the repos as they sit,
+ * The body of `create_gitops_plan_task`: loads the repos as they sit,
  * logs the readiness block, generates the plan, and outputs it. Under
  * `--format json` or `markdown` without `--outfile`, the log goes to stderr
  * and stdout carries the document alone (`route_human_output`).
@@ -103,18 +98,18 @@ const default_gitops_plan_deps: GitopsPlanDeps = {
  * @nodocs
  */
 export const run_gitops_plan = async (
-	args: Args,
+	args: GitopsPlanTaskArgs,
 	log: Logger,
-	deps: Partial<GitopsPlanDeps> = {}
+	deps: GitopsPlanDeps
 ): Promise<void> => {
-	const { load_repos, changeset_ops } = { ...default_gitops_plan_deps, ...deps };
-	const { config, registry, format, outfile, verbose } = args;
+	const { load_repos, changeset_ops, fs_paths } = deps;
+	const { registry, format, outfile, verbose } = args;
 	const write_stdout = route_human_output(log, output_is_machine(format, outfile));
 
 	log.info(st('cyan', 'Generating multi-repo publishing plan...'));
 
 	// Load local repos as they sit, and say which aren't at rest
-	const { local_repos } = await load_repos({ config, registry, log });
+	const { local_repos } = await load_repos({ registry, log });
 	log_readiness_block(local_repos, log);
 
 	log.info(`  Found ${local_repos.length} local repos`);
@@ -123,7 +118,7 @@ export const run_gitops_plan = async (
 	const plan = await generate_publishing_plan(local_repos, { log, verbose, ops: changeset_ops });
 
 	// Format and output using output_helpers
-	await format_and_output(plan, create_plan_formatters({ verbose }), {
+	await format_and_output(fs_paths, plan, create_plan_formatters({ verbose }), {
 		format,
 		outfile,
 		log,

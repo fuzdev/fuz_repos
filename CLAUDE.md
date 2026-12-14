@@ -185,12 +185,14 @@ clones' lazy fetching — is in docs/repos.md: [status](docs/repos.md#repos-stat
 
 ### The TS and Rust halves
 
-Every TS entry point is a Gro task (`src/lib/gitops_*.task.ts`), so it runs
-from a Gro project, consumers add one-line re-export shims at the same paths,
-and `--config` defaults to the CWD's config. Gro runs a project task only by
-path, so `gro task src/lib/gitops_*.task.ts` (e.g.
-`gro task src/lib/gitops_sync.task.ts`) stays the supported invocation for a
-project's own config, publishing, and dashboard data — a bare
+Every TS entry point is a Gro task. `src/lib/gitops_*_task.ts` each export a
+factory, like `create_gitops_sync_task(get_deps)`, and a project calls it in a
+task file of its own, as this repo does in `src/tasks/`. That file is the
+root. It imports the project's `gitops.config.ts`, opens the filesystem, and
+picks which programs run and what environment each sees, so the library
+imports no granted host module and no `node:` builtin. Gro runs a project task only by
+path, so `gro task src/tasks/gitops_*.task.ts` (e.g.
+`gro task src/tasks/gitops_sync.task.ts`) is the supported invocation — a bare
 `gro gitops_sync` names a Gro builtin and fails.
 
 The Rust side lives in this repo as two crates, `crates/fuz_git` (the git
@@ -241,9 +243,12 @@ Every `src/lib` module is listed here or under
 [Key Publishing Modules](#key-publishing-modules):
 
 - `gitops.config.ts` - user config listing the repos by registry key
-- `src/lib/gitops_config.ts` - config schema, loading, and the public-host
+- `src/tasks/gitops_*.task.ts` - this repo's task files, each calling a
+  `src/lib` factory with the config and the handles it opens
+- `src/lib/gitops_config.ts` - config schema, validation, and the public-host
   leak guard
-- `src/lib/gitops_task_helpers.ts` - `resolve_gitops_repos` (config keys →
+- `src/lib/gitops_task_helpers.ts` - `GitopsTaskDeps`, what every factory
+  takes; `resolve_gitops_repos` (config keys →
   `repos status` → checkouts), shared by every task, and `get_gitops_ready`
   (plus loading each repo's `package.json`, no module analysis) for the
   publishing and dependency tasks; `log_readiness_block`
@@ -253,24 +258,27 @@ Every `src/lib` module is listed here or under
   entries: at rest (the diagnostics' block), ready to rewrite or publish
   (`check_release_readiness`, the release step's holds), and ready to
   generate (`gitops_sync`)
-- `src/lib/gitops_sync.task.ts` - generates the dashboard's data from each
+- `src/lib/gitops_sync_task.ts` - generates the dashboard's data from each
   repo as it sits, refusing one not ready to generate from
-- `src/lib/gitops_analyze.task.ts` - analyzes dependencies and changesets
-- `src/lib/gitops_plan.task.ts` - the offline publishing plan: waves, version
+- `src/lib/gitops_analyze_task.ts` - analyzes dependencies and changesets
+- `src/lib/gitops_plan_task.ts` - the offline publishing plan: waves, version
   changes, rewrites
-- `src/lib/gitops_release.task.ts` - one release step: observes, rewrites
+- `src/lib/gitops_release_task.ts` - one release step: observes, rewrites
   released dependencies' dependents (`--wetrun`), names the wave to publish
-- `src/lib/gitops_validate.task.ts` - runs all validation checks
-- `src/lib/gitops_run.task.ts` - runs a shell command in every configured repo;
+- `src/lib/gitops_validate_task.ts` - runs all validation checks
+- `src/lib/gitops_run_task.ts` - runs a shell command in every configured repo;
   each result says whether its output is `truncated`, and a command past the
   output limit is killed and fails
 - `src/lib/ci_reconcile.ts` - compares each repo's registry `ci` flag with the
   workflow files in its checkout (`missing_ci`, `stray_ci`), skipping archived
   repos; `gitops_validate`'s last step
 - `src/lib/local_repo.ts` - resolves config keys against the report
-  (`local_repos_resolve`) and loads each repo's library as it sits — with
-  its modules (svelte-docinfo analysis, for the dashboard) or from its
-  `package.json` alone (`modules`, chosen at each load site)
+  (`local_repos_resolve`) and loads each repo's `package.json` as it sits
+- `src/lib/local_repo_library.ts` - loads a repo with its library metadata
+  too (svelte-docinfo analysis, for the dashboard), which only `gitops_sync`
+  does
+- `src/lib/fs_path_helpers.ts` - reads and writes one file by path through
+  gro's `FsPaths`
 - `src/lib/github.ts` - GitHub API client for PRs, CI status
 - `src/lib/github_helpers.ts` - flattens repos' pull requests for the
   dashboard, with an optional filter, and builds PR URLs
@@ -325,7 +333,7 @@ left to the user:
   forward (`needs_update`), and whether a move is breaking is measured from the
   range's base version (`to_range_update_bump`), so a lagging range takes the
   bump it skipped.
-- **Step** (`gro task src/lib/gitops_release.task.ts`) observes — a fetch, each `package.json` and
+- **Step** (`gro task src/tasks/gitops_release.task.ts`) observes — a fetch, each `package.json` and
   its changesets, and what the registry shows for each current version
   (`NpmOperations.view_version`) — plans from that, and derives the step
   (`to_release_state`): the dependents of **released** dependencies (nothing
@@ -372,7 +380,7 @@ fuz_repos does not support rollback of published packages:
 
 ### No Concurrent Steps
 
-Running two `gro task src/lib/gitops_release.task.ts --wetrun` at once is not supported: both
+Running two `gro task src/tasks/gitops_release.task.ts --wetrun` at once is not supported: both
 would rewrite the same dependents' `package.json` and changeset files.
 
 ## Configuration
@@ -393,8 +401,8 @@ repo's dir, URL, branch, visibility, `ci`, and `archived` come from the
 registry through `repos status <keys…> --json`, so the tasks need the `repos`
 binary on `PATH` (`cargo install --path crates/fuz_repos --locked`, from a
 fuz_repos checkout — the npm package doesn't carry it) and a registry
-`repos` can find from the cwd, or `--registry <path>`. The default export
-may also be a function returning the config. Every task resolves the keys
+`repos` can find from the cwd, or `--registry <path>`. The project's task
+files import the config and pass it to each factory. Every task resolves the keys
 the same way and refuses to run, naming each problem, when a key is
 unknown, names a third-party reference, or its repo is missing (`repos sync
 <key>` clones it), isn't a git repo, or failed to probe. Repos keep the
@@ -404,12 +412,12 @@ Requires `SECRET_GITHUB_API_TOKEN` in `.env` or `../.env` for API access.
 
 ## Main operations
 
-### `gro task src/lib/gitops_sync.task.ts` Task
+### `gro task src/tasks/gitops_sync.task.ts` Task
 
 Generates the dashboard's data from each repo as it sits — it never switches
 a branch, pulls, or installs:
 
-1. Loads the config's registry keys and resolves them through `repos status`
+1. Takes the config's registry keys and resolves them through `repos status`
    (local refs), refusing to run when a public host package's config lists
    repos the registry declares private (`gitops_config_leaked_private_repos`)
    — the generated `repos.json` is that package's public site data
@@ -445,18 +453,18 @@ a branch, pulls, or installs:
 
 #### The release loop
 
-- `gro task src/lib/gitops_release.task.ts` - previews a step: the rewrites it would commit and the
+- `gro task src/tasks/gitops_release.task.ts` - previews a step: the rewrites it would commit and the
   wave to publish; writes nothing in git (its fetch refreshes remote-tracking
   refs)
-- `gro task src/lib/gitops_release.task.ts --wetrun` - the step: commits the rewrites, then names
+- `gro task src/tasks/gitops_release.task.ts --wetrun` - the step: commits the rewrites, then names
   the wave to publish
 - `gro publish` in each repo named, inside one npm 2FA window — the user's
-- `gro task src/lib/gitops_release.task.ts --wetrun --wait` - first waits for the versions awaiting
+- `gro task src/tasks/gitops_release.task.ts --wetrun --wait` - first waits for the versions awaiting
   the registry (the wave just published, polling, `--max_wait`, 10 minutes by
   default), then steps
-- `gro task src/lib/gitops_plan.task.ts` - the whole release offline: its waves, version changes,
+- `gro task src/tasks/gitops_plan.task.ts` - the whole release offline: its waves, version changes,
   and rewrites, counting every current version as released
-- `gro task src/lib/gitops_analyze.task.ts` - the dependency graph, its levels, and its cycles
+- `gro task src/tasks/gitops_analyze.task.ts` - the dependency graph, its levels, and its cycles
 - Handles circular dev dependencies by excluding them from the topological sort
 
 **Readiness (holds, never moves)**
@@ -575,13 +583,17 @@ interface LocalRepo {
 	// `npm` repos (with a package.json) take part in publishing; `cargo` repos
 	// (a Rust Cargo.toml, no package.json) are dashboard-only — see below.
 	kind: 'npm' | 'cargo';
-	library: Library;
 	package_json: PackageJson;
 	repo_dir: string;
 	entry: ReposEntryStatus; // the registry entry as `repos status --json` reported it
 	dependencies?: Map<string, string>;
 	dev_dependencies?: Map<string, string>;
 	peer_dependencies?: Map<string, string>;
+}
+
+// what `gitops_sync` loads
+interface LocalRepoWithLibrary extends LocalRepo {
+	library_json: LibraryJson;
 }
 
 interface LocalRepoPath {
@@ -597,8 +609,7 @@ interface LocalRepoPath {
 A configured repo without a `package.json` but with a Rust `Cargo.toml` (e.g.
 `tsv`) loads as a `kind: 'cargo'` `LocalRepo`. It has no npm identity, so there's
 no `svelte-docinfo` analysis and no dependency graph — `local_repo.ts` synthesizes
-a lightweight `Library` named by the registry key and URL (the GitHub fetches
-derive the repo from them), with best-effort version/description from the root
+a `package_json` named by the registry key and URL, with best-effort version/description from the root
 `Cargo.toml` (via `cargo_toml.ts`). These repos are still
 rendered on the dashboard (CI status, PRs, identity) but are excluded from
 publishing and dependency analysis: `generate_publishing_plan`, `analyze_repos`,
@@ -623,32 +634,32 @@ Pages compose a detail component between `PageHeader.svelte` and
 npm i -D @fuzdev/fuz_repos
 
 # Dashboard data (reads each repo as it sits; `repos sync` moves them)
-gro task src/lib/gitops_sync.task.ts               # fetch, check each repo is ready, then write repos.json + repos.ts from GitHub and library data
-gro task src/lib/gitops_sync.task.ts --check       # the readiness report alone, from local refs and installed dependencies: no fetch, no token, nothing written; non-zero when a run would refuse
-gro task src/lib/gitops_sync.task.ts --allow_dirty # read repos off their branch, dirty, or mid-operation as they sit, warning instead of refusing
-gro task src/lib/gitops_sync.task.ts --outdir <dir> # write the data somewhere other than the routes dir
-gro task src/lib/gitops_sync.task.ts --registry ../repos.toml # every task takes a registry repos wouldn't find from the cwd
+gro task src/tasks/gitops_sync.task.ts               # fetch, check each repo is ready, then write repos.json + repos.ts from GitHub and library data
+gro task src/tasks/gitops_sync.task.ts --check       # the readiness report alone, from local refs and installed dependencies: no fetch, no token, nothing written; non-zero when a run would refuse
+gro task src/tasks/gitops_sync.task.ts --allow_dirty # read repos off their branch, dirty, or mid-operation as they sit, warning instead of refusing
+gro task src/tasks/gitops_sync.task.ts --outdir <dir> # write the data somewhere other than the routes dir
+gro task src/tasks/gitops_sync.task.ts --registry ../repos.toml # every task takes a registry repos wouldn't find from the cwd
 
 # Run commands across repos (reads repos as-is, no branch switch/pull; a missing repo fails the run)
-gro task src/lib/gitops_run.task.ts "npm test"                          # run command in all repos (parallel, concurrency: 5)
-gro task src/lib/gitops_run.task.ts "npm audit" --concurrency 3         # limit parallelism
-gro task src/lib/gitops_run.task.ts "gro check" --format json           # JSON on stdout, the log on stderr
-gro task src/lib/gitops_run.task.ts "gro check" --format json --outfile out.json # clean JSON to a file
+gro task src/tasks/gitops_run.task.ts "npm test"                          # run command in all repos (parallel, concurrency: 5)
+gro task src/tasks/gitops_run.task.ts "npm audit" --concurrency 3         # limit parallelism
+gro task src/tasks/gitops_run.task.ts "gro check" --format json           # JSON on stdout, the log on stderr
+gro task src/tasks/gitops_run.task.ts "gro check" --format json --outfile out.json # clean JSON to a file
 
 # Releasing
-gro task src/lib/gitops_validate.task.ts              # validate configuration (runs analyze, plan, and ci_reconcile)
-gro task src/lib/gitops_analyze.task.ts               # analyze dependencies: levels, cycles, wildcards
-gro task src/lib/gitops_plan.task.ts                  # the release offline: waves, version changes, rewrites
-gro task src/lib/gitops_plan.task.ts --verbose        # show additional details
-gro task src/lib/gitops_release.task.ts               # preview a step: the rewrites it would commit and the wave to publish
-gro task src/lib/gitops_release.task.ts --wetrun      # step: commit the rewrites, name the wave to publish
-gro task src/lib/gitops_release.task.ts --wetrun --wait # first wait for versions awaiting the registry, then step
-gro task src/lib/gitops_release.task.ts --wetrun --wait --max_wait 1200000 # wait timeout in ms (default 600000, 10 minutes)
-gro task src/lib/gitops_release.task.ts --range_strategy gte # prefix for a rewritten range that has none: exact, caret (default), tilde, gte; an existing prefix is kept
+gro task src/tasks/gitops_validate.task.ts              # validate configuration (runs analyze, plan, and ci_reconcile)
+gro task src/tasks/gitops_analyze.task.ts               # analyze dependencies: levels, cycles, wildcards
+gro task src/tasks/gitops_plan.task.ts                  # the release offline: waves, version changes, rewrites
+gro task src/tasks/gitops_plan.task.ts --verbose        # show additional details
+gro task src/tasks/gitops_release.task.ts               # preview a step: the rewrites it would commit and the wave to publish
+gro task src/tasks/gitops_release.task.ts --wetrun      # step: commit the rewrites, name the wave to publish
+gro task src/tasks/gitops_release.task.ts --wetrun --wait # first wait for versions awaiting the registry, then step
+gro task src/tasks/gitops_release.task.ts --wetrun --wait --max_wait 1200000 # wait timeout in ms (default 600000, 10 minutes)
+gro task src/tasks/gitops_release.task.ts --range_strategy gte # prefix for a rewritten range that has none: exact, caret (default), tilde, gte; an existing prefix is kept
 
 # Output formats (analyze, plan)
-gro task src/lib/gitops_analyze.task.ts --format json --outfile analysis.json
-gro task src/lib/gitops_plan.task.ts --format markdown --outfile plan.md
+gro task src/tasks/gitops_analyze.task.ts --format json --outfile analysis.json
+gro task src/tasks/gitops_plan.task.ts --format markdown --outfile plan.md
 
 # Development
 gro dev        # start dev server
@@ -748,13 +759,15 @@ When fuz_repos updates dependencies, it preserves existing prefixes:
 
 ## Testability & Operations Pattern
 
-This project uses **dependency injection** for the side effects of the release
-step, making it testable without mocking libraries. Outside that, several
-modules touch the fs directly: the readers of a repo's own files
-(`changeset_reader.ts`, `cargo_toml.ts`, `local_repo.ts`, `gitops_config.ts`,
-`ci_reconcile.ts`), the fetch cache (`fs_fetch_value_cache.ts`), and the
-writers of task output (`gitops_sync.task.ts`, `gitops_run.task.ts`,
-`output_helpers.ts`):
+This project uses **dependency injection** for its side effects, making it
+testable without mocking libraries. Each task file in `src/tasks/` opens the
+handles, gro's `FsPaths` and a `SpawnProgram` per tool, and the factory it
+calls builds the operations from them. Modules that only read or write files
+(`changeset_reader.ts`, `local_repo.ts`, `ci_reconcile.ts`,
+`fs_fetch_value_cache.ts`, `output_helpers.ts`) take `fs_paths` as their first
+parameter instead of an operations interface. They open each file by its path,
+not through a handle on the repo, because a repo's `package.json` may be a
+symlink out of it, which a handle refuses:
 
 **Why:** Functions that call git, npm, or file system are hard to test. The
 operations pattern abstracts these into interfaces.
@@ -775,9 +788,9 @@ document, so no test spawns the binary.
 
 **Example:**
 
-- Production: `generate_publishing_plan(repos, options)` — `options.ops`
-  defaults to `default_changeset_operations`; `run_gitops_release(args, log,
-  deps)` defaults each of its `GitopsReleaseDeps`
+- Production: `create_gitops_release_task` builds every `GitopsReleaseDeps`
+  member from the handles its task file opened, then calls
+  `run_gitops_release(args, log, deps)`. Nothing has a default
 - Tests: `generate_publishing_plan(repos, {ops: create_mock_gitops_ops().changeset})`,
   and `run_gitops_release(args, log, {npm_ops, fs_ops, …})` over an in-memory
   workspace
@@ -791,6 +804,9 @@ mock factories.
 - Add side effects as operations interface methods (see `operations.ts`)
 - New code takes small `*Deps` interfaces (as `GitopsReleaseDeps` does) rather
   than another `*Operations` group; the existing groups are legacy
+- Import a granted host module (`fs.ts`, `spawn.ts`, `env.ts`, `cwd.ts`) only in
+  `src/tasks/` and tests. A new program is a new member of the task's
+  `Gitops*TaskDeps`, its TSDoc saying what environment it needs and why
 - Call side effects through the injected deps: `await d.git_ops.commit(...)`
 - Tests inject fake operations that return controlled data
 
@@ -827,9 +843,6 @@ operations standing in for git, npm, and the fs:
 - `src/test/fixtures/load_repo_fixtures.ts` - Converts a fixture to `LocalRepo`s
 - `src/test/fixtures/mock_operations.ts`, `mock_changeset_operations.ts` - The
   operations a fixture runs under
-- `src/test/fixtures/configs/*.config.ts` - Each fixture's repos as a key-list
-  config, load-validated against the fixture (there's no fixture registry, so
-  the tasks don't run on them)
 
 **Fixture Scenarios:**
 
@@ -876,7 +889,7 @@ the key resolution (`local_repo.resolve.test.ts`).
 
 ## Generated Files & Caches
 
-- **Repo data** — `gro task src/lib/gitops_sync.task.ts` writes `repos.json` + `repos.ts` to the
+- **Repo data** — `gro task src/tasks/gitops_sync.task.ts` writes `repos.json` + `repos.ts` to the
   SvelteKit routes dir (`src/routes/` by default, overridable with `--outdir`).
   These are committed (the site renders from them).
 - **Caches** (gitignored, under `.gro/`) — the fetch-value cache at

@@ -14,8 +14,9 @@
  *
  * **Production usage:**
  * ```typescript
- * import {default_npm_operations} from './operations_defaults.ts';
- * const result = await default_npm_operations.view_version({pkg: '@fuzdev/fuz_util', version: '0.1.0'});
+ * import {create_npm_operations} from './operations_defaults.ts';
+ * const npm_ops = create_npm_operations({npm, fs_paths});
+ * const result = await npm_ops.view_version({pkg: '@fuzdev/fuz_util', version: '0.1.0'});
  * if (!result.ok) {
  *   throw new TaskError(result.message);
  * }
@@ -190,12 +191,9 @@ export type FsError =
  */
 export interface FsOperations {
 	/**
-	 * Reads a file from the file system.
+	 * Reads a file from the file system as UTF-8.
 	 */
-	readFile: (options: {
-		path: string;
-		encoding: BufferEncoding;
-	}) => Promise<Result<{ value: string }, FsError>>;
+	readFile: (options: { path: string }) => Promise<Result<{ value: string }, FsError>>;
 
 	/**
 	 * Writes a file to the file system.

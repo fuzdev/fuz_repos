@@ -3,9 +3,11 @@ import { assert_rejects } from '@fuzdev/fuz_util/testing.ts';
 import { TaskError } from '@fuzdev/gro';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+import { fs } from '@fuzdev/gro/fs.ts';
+import { create_fs_paths } from '@fuzdev/gro/fs_paths.ts';
 
+import type { GitopsConfig } from '#lib/gitops_config.ts';
 import { get_gitops_ready, resolve_gitops_repos } from '#lib/gitops_task_helpers.ts';
 import { basic_publishing } from './fixtures/repo_fixtures/basic_publishing.ts';
 import {
@@ -15,11 +17,8 @@ import {
 	read_golden
 } from './test_helpers.ts';
 
-const TEST_DIR = dirname(fileURLToPath(import.meta.url));
-
-// lists the `basic_publishing` fixture's repos by key
-const CONFIG = join(TEST_DIR, 'fixtures/configs/basic_publishing.config.ts');
 const KEYS = basic_publishing.repos.map((r) => r.repo_name);
+const CONFIG: GitopsConfig = { repos: KEYS };
 
 /** A report on `KEYS`, in reverse, as `repos` needn't keep config order. */
 const create_report = (
@@ -32,12 +31,11 @@ const create_report = (
 describe('resolve_gitops_repos', () => {
 	test('runs `repos status` on the config keys and resolves them in config order', async () => {
 		const repos_ops = create_mock_repos_ops(create_report());
-		const { gitops_config, local_repo_paths } = await resolve_gitops_repos({
+		const { keys, local_repo_paths } = await resolve_gitops_repos(repos_ops, {
 			config: CONFIG,
-			registry: '/elsewhere/repos.toml',
-			repos_ops
+			registry: '/elsewhere/repos.toml'
 		});
-		assert.deepEqual(gitops_config.repos, KEYS);
+		assert.deepEqual(keys, KEYS);
 		assert.deepEqual(repos_ops.calls, [{ keys: KEYS, registry: '/elsewhere/repos.toml' }]);
 		assert.deepEqual(
 			local_repo_paths.map((p) => p.repo_name),
@@ -52,12 +50,12 @@ describe('resolve_gitops_repos', () => {
 	test('an error document fails with its message', async () => {
 		const error_doc = JSON.parse(read_golden('error_report_unknown_entry.json'));
 		await assert_rejects(
-			() => resolve_gitops_repos({ config: CONFIG, repos_ops: create_mock_repos_ops(error_doc) }),
-			/basic_publishing\.config\.ts: the gitops config lists `mta`, which the registry \(repos\.toml\) doesn't name — did you mean `meta`\?/
+			() => resolve_gitops_repos(create_mock_repos_ops(error_doc), { config: CONFIG }),
+			/the gitops config lists `mta`, which the registry \(repos\.toml\) doesn't name — did you mean `meta`\?/
 		);
 	});
 
-	test('a missing repo fails the load, naming it and the config', async () => {
+	test('a missing repo fails the load, naming it', async () => {
 		const repos_ops = create_mock_repos_ops(
 			create_report({
 				repo_c: {
@@ -69,11 +67,10 @@ describe('resolve_gitops_repos', () => {
 				}
 			})
 		);
-		const err = await assert_rejects(
-			() => resolve_gitops_repos({ config: CONFIG, repos_ops }),
+		await assert_rejects(
+			() => resolve_gitops_repos(repos_ops, { config: CONFIG }),
 			/`repo_c` is missing at \/test\/repo_c — `repos sync repo_c` clones it/
 		);
-		assert.include(err.message, 'basic_publishing.config.ts');
 	});
 
 	test('the missing-repo hint repeats `--registry`', async () => {
@@ -89,48 +86,27 @@ describe('resolve_gitops_repos', () => {
 			})
 		);
 		await assert_rejects(
-			() => resolve_gitops_repos({ config: CONFIG, registry: '../repos.toml', repos_ops }),
+			() => resolve_gitops_repos(repos_ops, { config: CONFIG, registry: '../repos.toml' }),
 			/`repos --registry \.\.\/repos\.toml sync repo_c` clones it/
 		);
 	});
 
-	test('a config that throws fails as a TaskError carrying its location', async () => {
-		const dir = mkdtempSync(join(tmpdir(), 'gitops-helpers-'));
-		try {
-			const config = join(dir, 'gitops.config.js');
-			writeFileSync(config, "export default () => { throw new TypeError('boom'); };\n");
-			const repos_ops = create_mock_repos_ops(create_report());
-			const err = await assert_rejects(() => resolve_gitops_repos({ config, repos_ops }));
-			assert.ok(err instanceof TaskError);
-			assert.include(err.message, `The gitops config at ${config} threw`);
-			assert.include(err.message, 'boom');
-			assert.include(err.message, 'gitops.config.js:1');
-			assert.deepEqual(repos_ops.calls, []);
-		} finally {
-			rmSync(dir, { recursive: true, force: true });
-		}
-	});
-
 	test('an old URL config fails as a TaskError with the migration message', async () => {
-		const dir = mkdtempSync(join(tmpdir(), 'gitops-helpers-'));
-		try {
-			const config = join(dir, 'gitops.config.js');
-			writeFileSync(
-				config,
-				"export default () => ({repos: ['https://github.com/fuzdev/gro', {repo_url: 'https://github.com/fuzdev/fuz_repos', repo_dir: '../fuz_repos'}]});\n"
-			);
-			const repos_ops = create_mock_repos_ops(create_report());
-			const err = await assert_rejects(() => resolve_gitops_repos({ config, repos_ops }));
-			assert.ok(
-				err instanceof TaskError,
-				'an invalid config is a TaskError, not an unexpected error'
-			);
-			assert.include(err.message, config);
-			assert.include(err.message, 'come from the registry');
-			assert.deepEqual(repos_ops.calls, []);
-		} finally {
-			rmSync(dir, { recursive: true, force: true });
-		}
+		const config = {
+			repos: [
+				'https://github.com/fuzdev/gro',
+				{ repo_url: 'https://github.com/fuzdev/fuz_repos', repo_dir: '../fuz_repos' }
+			]
+		} as unknown as GitopsConfig;
+		const repos_ops = create_mock_repos_ops(create_report());
+		const err = await assert_rejects(() => resolve_gitops_repos(repos_ops, { config }));
+		assert.ok(
+			err instanceof TaskError,
+			'an invalid config is a TaskError, not an unexpected error'
+		);
+		assert.include(err.message, 'Invalid gitops config');
+		assert.include(err.message, 'come from the registry');
+		assert.deepEqual(repos_ops.calls, []);
 	});
 
 	test('a public host refuses a private repo', async () => {
@@ -139,40 +115,21 @@ describe('resolve_gitops_repos', () => {
 		);
 		await assert_rejects(
 			() =>
-				resolve_gitops_repos({
+				resolve_gitops_repos(repos_ops, {
 					config: CONFIG,
-					host: { name: '@test/site', private: false },
-					repos_ops
+					host: { name: '@test/site', private: false }
 				}),
 			/`repo_b` is private, and @test\/site is a public package/
 		);
 	});
 
 	test('a config listing no repos fails before running `repos`', async () => {
-		const dir = mkdtempSync(join(tmpdir(), 'gitops-helpers-'));
-		try {
-			const config = join(dir, 'gitops.config.js');
-			writeFileSync(config, 'export default {repos: []};\n');
-			const repos_ops = create_mock_repos_ops(create_report());
-			await assert_rejects(
-				() => resolve_gitops_repos({ config, repos_ops }),
-				/No repos are configured/
-			);
-			assert.deepEqual(repos_ops.calls, []);
-		} finally {
-			rmSync(dir, { recursive: true, force: true });
-		}
-	});
-
-	test('a missing config fails', async () => {
+		const repos_ops = create_mock_repos_ops(create_report());
 		await assert_rejects(
-			() =>
-				resolve_gitops_repos({
-					config: '/nonexistent/gitops.config.ts',
-					repos_ops: create_mock_repos_ops(create_report())
-				}),
-			/No gitops config found/
+			() => resolve_gitops_repos(repos_ops, { config: { repos: [] } }),
+			/No repos are configured/
 		);
+		assert.deepEqual(repos_ops.calls, []);
 	});
 });
 
@@ -195,22 +152,24 @@ describe('get_gitops_ready', () => {
 				writeFileSync(join(dir, 'tsconfig.json'), '{"extends": "$app/tsconfig"}');
 				writeFileSync(join(dir, 'src/lib/a.ts'), 'export const a = 1;\n');
 			}
-			const { local_repos } = await get_gitops_ready({
-				config: CONFIG,
-				repos_ops: create_mock_repos_ops(
-					create_mock_repos_report(
-						KEYS.map((key) => create_mock_repos_entry({ key })),
-						{ workspace }
-					)
-				)
-			});
+			const { local_repos } = await get_gitops_ready(
+				{
+					repos_ops: create_mock_repos_ops(
+						create_mock_repos_report(
+							KEYS.map((key) => create_mock_repos_entry({ key })),
+							{ workspace }
+						)
+					),
+					fs_paths: create_fs_paths(fs)
+				},
+				{
+					config: CONFIG
+				}
+			);
 			assert.deepEqual(
-				local_repos.map((r) => r.library.name),
+				local_repos.map((r) => r.package_json.name),
 				KEYS.map((key) => `@test/${key}`)
 			);
-			for (const repo of local_repos) {
-				assert.deepEqual(repo.library.source_json.modules, []);
-			}
 		} finally {
 			rmSync(workspace, { recursive: true, force: true });
 		}

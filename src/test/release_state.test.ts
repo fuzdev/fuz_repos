@@ -11,11 +11,11 @@ import { create_mock_repo } from './test_helpers.ts';
 const create_ops = (bumps: Record<string, string>): ChangesetOperations => ({
 	has_changesets: async (options) => ({
 		ok: true,
-		value: options.repo.library.name in bumps
+		value: options.repo.package_json.name in bumps
 	}),
 	read_changesets: async () => ({ ok: true, value: [] }),
 	predict_next_version: async (options) => {
-		const version = bumps[options.repo.library.name];
+		const version = bumps[options.repo.package_json.name];
 		return version ? { ok: true, version, bump_type: 'minor' as const } : null;
 	}
 });

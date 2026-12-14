@@ -2,8 +2,12 @@ import { assert, describe, test } from 'vitest';
 import { join } from 'node:path';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { fs } from '@fuzdev/gro/fs.ts';
+import { create_fs_paths } from '@fuzdev/gro/fs_paths.ts';
 
 import { reconcile_ci, repo_has_workflows } from '#lib/ci_reconcile.ts';
+
+const fs_paths = create_fs_paths(fs);
 
 describe('reconcile_ci', () => {
 	test('flags ci=true with no workflows as missing_ci', () => {
@@ -77,7 +81,7 @@ describe('repo_has_workflows', () => {
 	test('returns false when there is no `.github/workflows` directory', async () => {
 		const dir = await mkdtemp(join(tmpdir(), 'ci_reconcile_test_'));
 		try {
-			assert.equal(repo_has_workflows(dir), false);
+			assert.equal(await repo_has_workflows(fs_paths, dir), false);
 		} finally {
 			await rm(dir, { recursive: true, force: true });
 		}
@@ -88,7 +92,7 @@ describe('repo_has_workflows', () => {
 		try {
 			await mkdir(join(dir, '.github', 'workflows'), { recursive: true });
 			await writeFile(join(dir, '.github', 'workflows', 'check.yml'), 'name: check');
-			assert.equal(repo_has_workflows(dir), true);
+			assert.equal(await repo_has_workflows(fs_paths, dir), true);
 		} finally {
 			await rm(dir, { recursive: true, force: true });
 		}
@@ -99,7 +103,7 @@ describe('repo_has_workflows', () => {
 		try {
 			await mkdir(join(dir, '.github', 'workflows'), { recursive: true });
 			await writeFile(join(dir, '.github', 'workflows', 'deploy.yaml'), 'name: deploy');
-			assert.equal(repo_has_workflows(dir), true);
+			assert.equal(await repo_has_workflows(fs_paths, dir), true);
 		} finally {
 			await rm(dir, { recursive: true, force: true });
 		}
@@ -110,7 +114,7 @@ describe('repo_has_workflows', () => {
 		try {
 			await mkdir(join(dir, '.github', 'workflows'), { recursive: true });
 			await writeFile(join(dir, '.github', 'workflows', 'README.md'), '# workflows');
-			assert.equal(repo_has_workflows(dir), false);
+			assert.equal(await repo_has_workflows(fs_paths, dir), false);
 		} finally {
 			await rm(dir, { recursive: true, force: true });
 		}

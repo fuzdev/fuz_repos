@@ -1,21 +1,19 @@
 /**
- * Production implementations of operations interfaces.
- *
- * Provides real git, npm, fs, and `repos` operations for production use.
- * For interface definitions and dependency injection pattern, see `operations.ts`.
+ * The real implementations of the operations interfaces, each built from the
+ * handles it reaches: a program, or the paths it reads and writes. Nothing here
+ * imports a granted host module, so the project's task file decides
+ * which binary runs and with what environment.
+ * For the interfaces and the dependency injection pattern, see `operations.ts`.
  *
  * @module
  */
 
 import { spawn_result_is_ok, to_spawn_result_message } from '@fuzdev/gro/cli.ts';
-import { fs } from '@fuzdev/gro/fs.ts';
-import { to_git_program } from '@fuzdev/gro/git.ts';
-import { spawn, type SpawnCallOptions, type SpawnProgram } from '@fuzdev/gro/spawn.ts';
-import { readFile, writeFile, mkdir, stat } from 'node:fs/promises';
-import { resolve } from 'node:path';
-import { wait } from '@fuzdev/fuz_util/async.ts';
-import { to_error_message } from '@fuzdev/fuz_util/error.ts';
 import { format_error_detail } from '@fuzdev/gro/error_detail.ts';
+import { is_fs_error } from '@fuzdev/gro/fs_error.ts';
+import type { FsPaths } from '@fuzdev/gro/fs_paths.ts';
+import type { SpawnCallOptions, SpawnProgram, SpawnProgramOptions } from '@fuzdev/gro/spawn.ts';
+import { wait } from '@fuzdev/fuz_util/async.ts';
 
 import { has_changesets, read_changesets, predict_next_version } from './changeset_reader.ts';
 import { wait_for_package, type NpmRegistryDeps } from './npm_registry.ts';
@@ -29,6 +27,14 @@ import type {
 	ReposOperations
 } from './operations.ts';
 
+/**
+ * The options for a `repos` that reads local state alone. `repos` excludes the calling agent session
+ * from a checkout's `busy` by `CLAUDE_PID`, and finds the others' records in `CLAUDE_CONFIG_DIR`.
+ */
+export const REPOS_PROGRAM_OPTIONS = {
+	pass_env: ['CLAUDE_PID', 'CLAUDE_CONFIG_DIR']
+} as const satisfies SpawnProgramOptions;
+
 /** Wrap an async function that returns a value */
 const wrap_with_value = async <T>(
 	fn: () => Promise<T>
@@ -37,7 +43,7 @@ const wrap_with_value = async <T>(
 		const value = await fn();
 		return { ok: true, value };
 	} catch (error) {
-		return { ok: false, message: String(error) };
+		return { ok: false, message: format_error_detail(error) };
 	}
 };
 
@@ -49,71 +55,93 @@ const wrap_void = async (
 		await fn();
 		return { ok: true };
 	} catch (error) {
-		return { ok: false, message: String(error) };
+		return { ok: false, message: format_error_detail(error) };
 	}
 };
 
-export const default_changeset_operations: ChangesetOperations = {
+/**
+ * The changeset operations over each repo's `.changeset/`.
+ */
+export const create_changeset_operations = (
+	fs_paths: Pick<FsPaths, 'open_dir_path'>
+): ChangesetOperations => ({
 	has_changesets: async (options) => {
 		const { repo } = options;
-		return wrap_with_value(() => has_changesets(repo));
+		return wrap_with_value(() => has_changesets(fs_paths, repo));
 	},
 
 	read_changesets: async (options) => {
 		const { repo, log } = options;
-		return wrap_with_value(() => read_changesets(repo, log));
+		return wrap_with_value(() => read_changesets(fs_paths, repo, log));
 	},
 
 	predict_next_version: async (options) => {
 		const { repo, log } = options;
 		try {
-			const result = await predict_next_version(repo, log);
+			const result = await predict_next_version(fs_paths, repo, log);
 			if (result === null) {
 				return null;
 			}
 			return { ok: true, ...result };
 		} catch (error) {
-			return { ok: false, message: String(error) };
+			return { ok: false, message: format_error_detail(error) };
 		}
 	}
+});
+
+// the directory is opened as a handle, so one that's gone fails before the program starts
+const to_call_options = async (
+	fs_paths: Pick<FsPaths, 'open_dir_path'>,
+	cwd: string | undefined
+): Promise<SpawnCallOptions | undefined> => {
+	if (cwd === undefined) return undefined;
+	const dir = await fs_paths.open_dir_path(cwd);
+	if (dir === null) throw Error(`no directory at ${cwd}`);
+	return { cwd: dir };
 };
 
 /**
- * `git` for the release's commits. `pass_env: 'all'` because commit hooks, signing, and
- * clean filters are the user's setup, not a closed set of variables.
+ * What the operations that run a program in a repo reach beside the program.
  */
-const to_release_git = (): SpawnProgram => to_git_program(spawn, { pass_env: 'all' });
+export interface ProgramOperationsDeps {
+	/** Opens the repo a call runs in. */
+	fs_paths: Pick<FsPaths, 'open_dir_path'>;
+}
 
-const to_call_options = async (cwd: string | undefined): Promise<SpawnCallOptions | undefined> =>
-	cwd ? { cwd: await fs.open_dir(resolve(cwd)) } : undefined;
-
-export const default_git_operations: GitOperations = {
+/**
+ * The git operations over a `git` program.
+ */
+export const create_git_operations = ({
+	git,
+	fs_paths
+}: ProgramOperationsDeps & { git: SpawnProgram }): GitOperations => ({
 	add: async (options) => {
 		const { files, cwd } = options;
-		return wrap_void(async () => git_add(to_release_git(), files, await to_call_options(cwd)));
+		return wrap_void(async () => git_add(git, files, await to_call_options(fs_paths, cwd)));
 	},
 
 	commit: async (options) => {
 		const { message, files, cwd } = options;
 		return wrap_void(async () =>
-			git_commit(to_release_git(), message, files, await to_call_options(cwd))
+			git_commit(git, message, files, await to_call_options(fs_paths, cwd))
 		);
 	}
-};
+});
 
-export const default_repos_operations: ReposOperations = {
+/**
+ * The `repos` operations over a `repos` program, `null` when it isn't on `PATH`, which each
+ * operation reports as `not_found`.
+ */
+export const create_repos_operations = (repos: SpawnProgram | null): ReposOperations => ({
 	status: async (options) => {
 		const { keys, registry, fetch } = options;
 		const args = [...(registry === undefined ? [] : ['--registry', registry]), 'status'];
 		if (fetch) args.push('--fetch');
 		// `--` so a key can never read as a flag
 		args.push('--json', '--', ...keys);
+		if (!repos) return { ok: false, kind: 'not_found', message: 'repos not found on PATH' };
 		try {
-			// `pass_env: 'all'` because `repos` runs git against the remotes (ssh agent, credential
-			// helpers) and reads the session environment; `repos` fetches non-interactively, so
-			// `out`'s new session costs nothing
-			const repos = spawn.find('repos', { pass_env: 'all' });
-			if (!repos) return { ok: false, kind: 'not_found', message: 'repos not found on PATH' };
+			// `repos` fetches non-interactively, so `out`'s new session costs nothing
 			const output = await repos.out(args);
 			if (output.kind === 'signaled') {
 				return { ok: false, kind: 'failed', message: `repos was killed by ${output.signal}` };
@@ -129,17 +157,17 @@ export const default_repos_operations: ReposOperations = {
 			return { ok: false, kind: 'failed', message: format_error_detail(error) };
 		}
 	}
-};
+});
 
 /**
- * The npm operations over a `npm` program, resolved each time one runs.
- *
- * @param to_npm - makes the `npm` handle, called per operation so a missing `npm`
- * reports as a failed operation rather than at import
+ * The npm operations over an `npm` program.
  */
-export const create_npm_operations = (to_npm: () => SpawnProgram): NpmOperations => {
+export const create_npm_operations = ({
+	npm,
+	fs_paths
+}: ProgramOperationsDeps & { npm: SpawnProgram }): NpmOperations => {
 	const registry_deps: NpmRegistryDeps = {
-		run_npm: async (args) => (await to_npm().out(args)).stdout,
+		run_npm: async (args) => (await npm.out(args)).stdout,
 		wait,
 		now: () => Date.now()
 	};
@@ -147,7 +175,7 @@ export const create_npm_operations = (to_npm: () => SpawnProgram): NpmOperations
 		view_version: async (options) => {
 			const { pkg, version } = options;
 			try {
-				const spawned = await to_npm().out(['view', `${pkg}@${version}`, 'version']);
+				const spawned = await npm.out(['view', `${pkg}@${version}`, 'version']);
 				if (spawn_result_is_ok(spawned)) {
 					// an existing package without the version prints nothing
 					const listed = spawned.stdout.trim() === version;
@@ -163,7 +191,7 @@ export const create_npm_operations = (to_npm: () => SpawnProgram): NpmOperations
 						(stderr ? `: ${stderr.split('\n', 1)[0]}` : '')
 				};
 			} catch (error) {
-				return { ok: false, message: String(error) };
+				return { ok: false, message: format_error_detail(error) };
 			}
 		},
 
@@ -173,15 +201,15 @@ export const create_npm_operations = (to_npm: () => SpawnProgram): NpmOperations
 				await wait_for_package(pkg, version, { ...wait_options, log }, registry_deps);
 				return { ok: true };
 			} catch (error) {
-				return { ok: false, message: String(error) };
+				return { ok: false, message: format_error_detail(error) };
 			}
 		},
 
 		update_lockfile: async (options) => {
 			try {
-				const spawned = await to_npm().out(
+				const spawned = await npm.out(
 					['install', '--package-lock-only', '--no-audit', '--no-fund'],
-					await to_call_options(options.cwd)
+					await to_call_options(fs_paths, options.cwd)
 				);
 				if (spawn_result_is_ok(spawned)) return { ok: true };
 				// npm leads with its warnings; the error line says what failed
@@ -194,53 +222,50 @@ export const create_npm_operations = (to_npm: () => SpawnProgram): NpmOperations
 						(reason ? `: ${reason}` : '')
 				};
 			} catch (error) {
-				return { ok: false, message: String(error) };
+				return { ok: false, message: format_error_detail(error) };
 			}
 		}
 	};
 };
 
-// `pass_env: 'all'` because `~/.npmrc` interpolates whatever `${VAR}` the user wrote and
-// a variable it names being unset is a config error, and proxies and CA bundles are env too
-export const default_npm_operations: NpmOperations = create_npm_operations(() =>
-	spawn.program('npm', { pass_env: 'all' })
-);
-
 /**
- * Classifies a thrown filesystem error by its Node `code`. Unknown codes and
- * values without one are `io_error`.
+ * Classifies a thrown filesystem error by its kind. What isn't a gro `FsError`,
+ * or is one of a kind callers don't branch on, is `io_error`.
  */
 const fs_classify_error = (error: unknown): FsError => {
-	const message = to_error_message(error);
-	if (error && typeof error === 'object' && 'code' in error) {
-		switch ((error as { code: string }).code) {
-			case 'ENOENT':
-				return { kind: 'not_found', message };
-			case 'EACCES':
-			case 'EPERM':
+	const message = format_error_detail(error);
+	if (is_fs_error(error)) {
+		switch (error.kind) {
+			case 'not_found':
+			case 'already_exists':
+			case 'permission_denied':
+				return { kind: error.kind, message };
+			case 'not_granted':
 				return { kind: 'permission_denied', message };
-			case 'EEXIST':
-				return { kind: 'already_exists', message };
+			default:
+				return { kind: 'io_error', message };
 		}
 	}
 	return { kind: 'io_error', message };
 };
 
-export const default_fs_operations: FsOperations = {
+/**
+ * The fs operations over paths, each opened as a handle.
+ */
+export const create_fs_operations = (fs_paths: Pick<FsPaths, 'open_path'>): FsOperations => ({
 	readFile: async (options) => {
-		const { path, encoding } = options;
 		try {
-			const value = await readFile(path, encoding);
-			return { ok: true, value };
+			const { dir, path } = await fs_paths.open_path(options.path);
+			return { ok: true, value: await dir.read_text(path) };
 		} catch (error) {
 			return { ok: false, ...fs_classify_error(error) };
 		}
 	},
 
 	writeFile: async (options) => {
-		const { path, content } = options;
 		try {
-			await writeFile(path, content);
+			const { dir, path } = await fs_paths.open_path(options.path);
+			await dir.write(path, options.content);
 			return { ok: true };
 		} catch (error) {
 			return { ok: false, ...fs_classify_error(error) };
@@ -248,9 +273,9 @@ export const default_fs_operations: FsOperations = {
 	},
 
 	mkdir: async (options) => {
-		const { path, recursive } = options;
 		try {
-			await mkdir(path, { recursive });
+			const { dir, path } = await fs_paths.open_path(options.path);
+			await dir.mkdir(path, { recursive: options.recursive });
 			return { ok: true };
 		} catch (error) {
 			return { ok: false, ...fs_classify_error(error) };
@@ -259,10 +284,10 @@ export const default_fs_operations: FsOperations = {
 
 	exists: async (options) => {
 		try {
-			await stat(options.path);
-			return true;
+			const { dir, path } = await fs_paths.open_path(options.path);
+			return await dir.exists(path);
 		} catch {
 			return false;
 		}
 	}
-};
+});

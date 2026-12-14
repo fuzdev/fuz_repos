@@ -1,17 +1,20 @@
 import type { Task } from '@fuzdev/gro';
+import type { FsPaths } from '@fuzdev/gro/fs_paths.ts';
 import * as s from '@fuzdev/fuz_schema/schema.ts';
 import { meta } from '@fuzdev/fuz_schema/meta.ts';
-import { styleText as st } from 'node:util';
+import { st } from '@fuzdev/fuz_util/print.ts';
 import type { Logger } from '@fuzdev/fuz_util/log.ts';
 
 import {
 	get_gitops_ready,
 	log_readiness_block,
-	type ResolveGitopsReposOptions
+	type GitopsTaskDeps,
+	type LoadGitopsReposOptions
 } from './gitops_task_helpers.ts';
 import type { DependencyAnalysis, DependencyGraph } from './dependency_graph.ts';
 import { repo_is_npm, type LocalRepo } from './local_repo.ts';
 import { analyze_repos } from './graph_validation.ts';
+import { create_repos_operations } from './operations_defaults.ts';
 import {
 	format_wildcard_dependencies,
 	format_dev_cycles,
@@ -23,16 +26,9 @@ import {
 	route_human_output,
 	type OutputFormatters
 } from './output_helpers.ts';
-import { GITOPS_CONFIG_PATH_DEFAULT } from './gitops_constants.ts';
 
-/** @nodocs */
-export const Args = s.object({
-	config: s.with_default(
-		meta(s.string, {
-			description: 'path to the gitops config file, absolute or relative to the cwd'
-		}),
-		GITOPS_CONFIG_PATH_DEFAULT
-	),
+/** The args of the task made by `create_gitops_analyze_task`. */
+export const GitopsAnalyzeTaskArgs = s.object({
 	registry: s.optional(
 		meta(s.string, {
 			description:
@@ -45,16 +41,27 @@ export const Args = s.object({
 	),
 	outfile: s.optional(meta(s.string, { description: 'write output to file instead of logging' }))
 });
-export type Args = s.Infer<typeof Args>;
+export type GitopsAnalyzeTaskArgs = s.Infer<typeof GitopsAnalyzeTaskArgs>;
 
-/** @nodocs */
-export const task: Task<Args> = {
-	Args,
+/**
+ * Makes the task that outputs the repos' dependency levels, cycles, and wildcards.
+ *
+ * @param get_deps - opens the task's handles, called when it runs, so its help needs none
+ */
+export const create_gitops_analyze_task = (
+	get_deps: () => GitopsTaskDeps
+): Task<GitopsAnalyzeTaskArgs> => ({
 	summary: 'analyze dependency structure and relationships across repos',
+	Args: GitopsAnalyzeTaskArgs,
 	run: async ({ task_args, log }) => {
-		await run_gitops_analyze(task_args, log);
+		const { config, fs_paths, repos } = get_deps();
+		const repos_ops = create_repos_operations(repos);
+		await run_gitops_analyze(task_args, log, {
+			load_repos: (options) => get_gitops_ready({ repos_ops, fs_paths }, { ...options, config }),
+			fs_paths
+		});
 	}
-};
+});
 
 /**
  * The side effects `run_gitops_analyze` reaches through, injectable for tests.
@@ -63,15 +70,13 @@ export const task: Task<Args> = {
  */
 export interface GitopsAnalyzeDeps {
 	/** Loads the configured repos as they sit (`get_gitops_ready`). */
-	load_repos: (options: ResolveGitopsReposOptions) => Promise<{ local_repos: Array<LocalRepo> }>;
+	load_repos: (options: LoadGitopsReposOptions) => Promise<{ local_repos: Array<LocalRepo> }>;
+	/** Opens `--outfile`. */
+	fs_paths: Pick<FsPaths, 'open_path'>;
 }
 
-const default_gitops_analyze_deps: GitopsAnalyzeDeps = {
-	load_repos: get_gitops_ready
-};
-
 /**
- * Runs `gro task src/lib/gitops_analyze.task.ts`: loads the repos as they sit,
+ * The body of `create_gitops_analyze_task`: loads the repos as they sit,
  * logs the readiness block, and outputs the dependency analysis. Under
  * `--format json` or `markdown` without `--outfile`, the log goes to stderr
  * and stdout carries the document alone (`route_human_output`).
@@ -79,16 +84,16 @@ const default_gitops_analyze_deps: GitopsAnalyzeDeps = {
  * @nodocs
  */
 export const run_gitops_analyze = async (
-	args: Args,
+	args: GitopsAnalyzeTaskArgs,
 	log: Logger,
-	deps: Partial<GitopsAnalyzeDeps> = {}
+	deps: GitopsAnalyzeDeps
 ): Promise<void> => {
-	const { load_repos } = { ...default_gitops_analyze_deps, ...deps };
-	const { config, registry, format, outfile } = args;
+	const { load_repos, fs_paths } = deps;
+	const { registry, format, outfile } = args;
 	const write_stdout = route_human_output(log, output_is_machine(format, outfile));
 
 	// Read the working trees as they sit, and say which aren't at rest
-	const { local_repos } = await load_repos({ config, registry, log });
+	const { local_repos } = await load_repos({ registry, log });
 	log_readiness_block(local_repos, log);
 
 	// Only npm packages form the dependency graph; note any non-npm repos (e.g. cargo)
@@ -99,7 +104,7 @@ export const run_gitops_analyze = async (
 			st(
 				'dim',
 				`excluding ${non_npm_repos.length} non-npm repo(s) from analysis (dashboard-only): ` +
-					non_npm_repos.map((r) => r.library.name).join(', ')
+					non_npm_repos.map((r) => r.package_json.name).join(', ')
 			)
 		);
 	}
@@ -114,7 +119,12 @@ export const run_gitops_analyze = async (
 		levels
 	};
 
-	await format_and_output(data, create_formatters(), { format, outfile, log, write_stdout });
+	await format_and_output(fs_paths, data, create_formatters(), {
+		format,
+		outfile,
+		log,
+		write_stdout
+	});
 };
 
 // Data type for analysis output

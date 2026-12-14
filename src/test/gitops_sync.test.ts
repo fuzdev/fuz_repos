@@ -3,14 +3,13 @@ import * as s from '@fuzdev/fuz_schema/schema.ts';
 import { assert_rejects } from '@fuzdev/fuz_util/testing.ts';
 import type { ExportValue } from '@fuzdev/fuz_util/package_json.ts';
 import { TaskError } from '@fuzdev/gro';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
+import type { GitopsConfig } from '#lib/gitops_config.ts';
 import {
 	prepare_gitops_sync,
 	serialize_repos_json,
 	type GitopsSyncDeps
-} from '#lib/gitops_sync.task.ts';
+} from '#lib/gitops_sync_task.ts';
 import { fetch_repo_data } from '#lib/fetch_repo_data.ts';
 import { GithubPullRequests } from '#lib/github.ts';
 import type { RepoJson } from '#lib/repo.svelte.ts';
@@ -18,19 +17,15 @@ import type { ReposEntryStatus } from '#lib/repos_status.ts';
 import { basic_publishing } from './fixtures/repo_fixtures/basic_publishing.ts';
 import {
 	AT_REST,
-	create_mock_repo,
+	create_mock_repo_with_library,
 	create_mock_repos_entry,
 	create_ready_repos_ops,
 	create_stream_log,
 	entry_with
 } from './test_helpers.ts';
 
-// lists the `basic_publishing` fixture's repos by key
-const CONFIG = join(
-	dirname(fileURLToPath(import.meta.url)),
-	'fixtures/configs/basic_publishing.config.ts'
-);
 const KEYS = basic_publishing.repos.map((r) => r.repo_name);
+const CONFIG: GitopsConfig = { repos: KEYS };
 
 const OFF_BRANCH = (key: string): ReposEntryStatus =>
 	entry_with(key, {
@@ -78,11 +73,10 @@ const create_recording_deps = (
 					return inner.status(status_options);
 				}
 			},
-			load_repos: async ({ local_repo_paths, modules }) => {
-				// the dashboard renders modules, so sync loads with the analysis
-				steps.push(modules ? 'load' : 'load without modules');
+			load_repos: async ({ local_repo_paths }) => {
+				steps.push('load');
 				return local_repo_paths.map((p) => {
-					const repo = create_mock_repo({ name: p.repo_name });
+					const repo = create_mock_repo_with_library({ name: p.repo_name });
 					repo.entry = p.entry;
 					return repo;
 				});
@@ -92,10 +86,10 @@ const create_recording_deps = (
 				return token || undefined;
 			},
 			// every repo has a `package.json` and `node_modules`; other paths exist only in `files`
-			exists: (path) =>
+			exists: async (path) =>
 				!missing.includes(path) &&
 				(path in files || path.endsWith('/package.json') || path.endsWith('/node_modules')),
-			read_file: (path) => files[path] ?? ''
+			read_file: async (path) => files[path] ?? ''
 		}
 	};
 };
@@ -377,7 +371,7 @@ describe('serialize_repos_json', () => {
 	 * or whose pull request fetch fails with `null`.
 	 */
 	const write_and_read = async (pulls: Array<unknown> | null): Promise<Array<RepoJson>> => {
-		const repo = create_mock_repo({ name: 'a' });
+		const repo = create_mock_repo_with_library({ name: 'a' });
 		repo.package_json = { ...repo.package_json, private: false, files: [] };
 		const repos_json = await fetch_repo_data({
 			local_repos: [repo],
@@ -415,7 +409,7 @@ describe('serialize_repos_json', () => {
 	});
 
 	test('a package.json object the library data shares stays whole', () => {
-		const repo = create_mock_repo({ name: 'a' });
+		const repo = create_mock_repo_with_library({ name: 'a' });
 		// `pkg_json_from_package_json` picks shallowly, so `exports` is one object in both
 		// `false` and `[]` aren't export values, they're what the replacer drops
 		const exports = {
@@ -424,8 +418,8 @@ describe('serialize_repos_json', () => {
 		} as unknown as Record<string, ExportValue>;
 		const package_json = { ...repo.package_json, exports };
 		const library_json = {
-			...repo.library.library_json,
-			pkg_json: { ...repo.library.library_json.pkg_json, exports }
+			...repo.library_json,
+			pkg_json: { ...repo.library_json.pkg_json, exports }
 		};
 		const [written] = JSON.parse(
 			serialize_repos_json([{ library_json, package_json, check_runs: null, pull_requests: null }])
@@ -435,11 +429,11 @@ describe('serialize_repos_json', () => {
 	});
 
 	test('the library data stays compact', () => {
-		const repo = create_mock_repo({ name: 'a' });
+		const repo = create_mock_repo_with_library({ name: 'a' });
 		const library_json = {
-			...repo.library.library_json,
+			...repo.library_json,
 			source_json: {
-				...repo.library.library_json.source_json,
+				...repo.library_json.source_json,
 				modules: [{ path: 'a.ts', declarations: [], dependencies: [] }]
 			}
 		};

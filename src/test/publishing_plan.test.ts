@@ -19,11 +19,11 @@ test('detects breaking change cascades', async () => {
 	const mock_ops: ChangesetOperations = {
 		has_changesets: async (options) => ({
 			ok: true,
-			value: options.repo.library.name === 'pkg-a'
+			value: options.repo.package_json.name === 'pkg-a'
 		}),
 		read_changesets: async () => ({ ok: true, value: [] }),
 		predict_next_version: async (options) => {
-			if (options.repo.library.name === 'pkg-a') {
+			if (options.repo.package_json.name === 'pkg-a') {
 				// Simulate a breaking change for pkg-a
 				return { ok: true, version: '0.2.0', bump_type: 'minor' as const };
 			}
@@ -55,10 +55,10 @@ test('handles bump escalation', async () => {
 		has_changesets: async () => ({ ok: true, value: true }),
 		read_changesets: async () => ({ ok: true, value: [] }),
 		predict_next_version: async (options) => {
-			if (options.repo.library.name === 'pkg-a') {
+			if (options.repo.package_json.name === 'pkg-a') {
 				return { ok: true, version: '0.2.0', bump_type: 'minor' as const }; // breaking
 			}
-			if (options.repo.library.name === 'pkg-b') {
+			if (options.repo.package_json.name === 'pkg-b') {
 				return { ok: true, version: '0.2.1', bump_type: 'patch' as const }; // non-breaking
 			}
 			return null;
@@ -84,11 +84,11 @@ test('generates auto-changesets for dependency updates', async () => {
 	const mock_ops: ChangesetOperations = {
 		has_changesets: async (options) => ({
 			ok: true,
-			value: options.repo.library.name === 'pkg-a'
+			value: options.repo.package_json.name === 'pkg-a'
 		}),
 		read_changesets: async () => ({ ok: true, value: [] }),
 		predict_next_version: async (options) => {
-			if (options.repo.library.name === 'pkg-a') {
+			if (options.repo.package_json.name === 'pkg-a') {
 				return { ok: true, version: '0.1.1', bump_type: 'patch' as const };
 			}
 			return null;
@@ -167,11 +167,11 @@ test('a deep breaking chain resolves in one pass, one wave per level', async () 
 	const mock_ops: ChangesetOperations = {
 		has_changesets: async (options) => ({
 			ok: true,
-			value: options.repo.library.name === 'level-1'
+			value: options.repo.package_json.name === 'level-1'
 		}),
 		read_changesets: async () => ({ ok: true, value: [] }),
 		predict_next_version: async (options) =>
-			options.repo.library.name === 'level-1'
+			options.repo.package_json.name === 'level-1'
 				? { ok: true, version: '0.2.0', bump_type: 'minor' as const }
 				: null
 	};
@@ -199,7 +199,7 @@ test('waves put packages that do not depend on each other together', async () =>
 	const mock_ops: ChangesetOperations = {
 		has_changesets: async (options) => ({
 			ok: true,
-			value: with_changesets.has(options.repo.library.name)
+			value: with_changesets.has(options.repo.package_json.name)
 		}),
 		read_changesets: async () => ({ ok: true, value: [] }),
 		predict_next_version: async () => ({
@@ -255,7 +255,10 @@ test("a patch release is breaking for a range that lags behind the dependency's 
 		create_mock_repo({ name: 'app', version: '0.3.0', deps: { lib: '^0.54.0' } })
 	];
 	const mock_ops: ChangesetOperations = {
-		has_changesets: async (options) => ({ ok: true, value: options.repo.library.name === 'lib' }),
+		has_changesets: async (options) => ({
+			ok: true,
+			value: options.repo.package_json.name === 'lib'
+		}),
 		read_changesets: async () => ({ ok: true, value: [] }),
 		predict_next_version: async () => ({ ok: true, version: '0.55.1', bump_type: 'patch' as const })
 	};
@@ -347,7 +350,7 @@ test('excludes non-npm (cargo) repos from the plan', async () => {
 		read_changesets: async () => ({ ok: true, value: [] }),
 		predict_next_version: async (options) => ({
 			ok: true,
-			version: options.repo.library.name === 'pkg-a' ? '1.0.1' : '0.1.1',
+			version: options.repo.package_json.name === 'pkg-a' ? '1.0.1' : '0.1.1',
 			bump_type: 'patch' as const
 		})
 	};
@@ -396,11 +399,11 @@ const create_config_order_case = (): { repos: Array<LocalRepo>; ops: ChangesetOp
 	ops: {
 		has_changesets: async (options) => ({
 			ok: true,
-			value: options.repo.library.name !== 'app'
+			value: options.repo.package_json.name !== 'app'
 		}),
 		read_changesets: async () => ({ ok: true, value: [] }),
 		predict_next_version: async (options) => {
-			const name = options.repo.library.name;
+			const name = options.repo.package_json.name;
 			if (name === 'core') return { ok: true, version: '0.2.0', bump_type: 'minor' as const };
 			if (name === 'lib') return { ok: true, version: '0.2.1', bump_type: 'patch' as const };
 			return null;
@@ -460,7 +463,7 @@ test('warns on a repo whose changesets yield no bump for its package', async () 
 		has_changesets: async () => ({ ok: true, value: true }),
 		read_changesets: async (options) => ({
 			ok: true,
-			value: options.repo.library.name === 'unnamed' ? [named_other] : []
+			value: options.repo.package_json.name === 'unnamed' ? [named_other] : []
 		}),
 		predict_next_version: async () => null
 	};
@@ -507,10 +510,10 @@ test('a repo whose changesets yield no bump is warned it publishes only as an au
 		has_changesets: async () => ({ ok: true, value: true }),
 		read_changesets: async (options) => ({
 			ok: true,
-			value: options.repo.library.name === 'app' ? [named_old] : []
+			value: options.repo.package_json.name === 'app' ? [named_old] : []
 		}),
 		predict_next_version: async (options) =>
-			options.repo.library.name === 'lib'
+			options.repo.package_json.name === 'lib'
 				? { ok: true, version: '0.3.0', bump_type: 'minor' as const }
 				: null
 	};
@@ -535,7 +538,7 @@ test('checks each repo for changesets once', async () => {
 		ops: {
 			...ops,
 			has_changesets: async (options) => {
-				checked.push(options.repo.library.name);
+				checked.push(options.repo.package_json.name);
 				return ops.has_changesets(options);
 			}
 		}

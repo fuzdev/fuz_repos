@@ -7,7 +7,7 @@
  * @module
  */
 
-import { join } from 'node:path';
+import { posix_join } from '@fuzdev/fuz_util/path.ts';
 import type { Logger } from '@fuzdev/fuz_util/log.ts';
 import type { LocalRepo } from './local_repo.ts';
 import type { DependencyUpdate } from './publishing_plan.ts';
@@ -19,7 +19,6 @@ import {
 	type BumpType
 } from './version_utils.ts';
 import type { FsOperations } from './operations.ts';
-import { default_fs_operations } from './operations_defaults.ts';
 
 export interface DependencyVersionChange {
 	package_name: string;
@@ -49,21 +48,21 @@ export const DEPENDENCY_UPDATES_CHANGESET_FILENAME = 'dependency-updates.md';
 export const write_dependency_updates_changeset = async (
 	repo: LocalRepo,
 	updates: Array<DependencyVersionChange>,
-	options: { log?: Logger; fs_ops?: FsOperations } = {}
+	options: { log?: Logger; fs_ops: FsOperations }
 ): Promise<string> => {
-	const { log, fs_ops = default_fs_operations } = options;
-	const changesets_dir = join(repo.repo_dir, '.changeset');
-	const filepath = join(changesets_dir, DEPENDENCY_UPDATES_CHANGESET_FILENAME);
+	const { log, fs_ops } = options;
+	const changesets_dir = posix_join(repo.repo_dir, '.changeset');
+	const filepath = posix_join(changesets_dir, DEPENDENCY_UPDATES_CHANGESET_FILENAME);
 
 	let merged = updates;
 	// a bump raised by hand in the file's frontmatter is kept as a floor
 	let existing_bump: BumpType | null = null;
 	if (await fs_ops.exists({ path: filepath })) {
-		const read = await fs_ops.readFile({ path: filepath, encoding: 'utf8' });
+		const read = await fs_ops.readFile({ path: filepath });
 		if (!read.ok) {
 			throw new Error(`Failed to read changeset file: ${read.message}`);
 		}
-		const existing = parse_dependency_updates_changeset(read.value, repo.library.name);
+		const existing = parse_dependency_updates_changeset(read.value, repo.package_json.name);
 		if (!existing) {
 			throw new Error(
 				`${filepath} exists but isn't an auto-generated dependency changeset — ` +
@@ -84,7 +83,7 @@ export const write_dependency_updates_changeset = async (
 		existing_bump && compare_bump_types(existing_bump, computed_bump) > 0
 			? existing_bump
 			: computed_bump;
-	const content = generate_changeset_content(repo.library.name, merged, required_bump);
+	const content = generate_changeset_content(repo.package_json.name, merged, required_bump);
 
 	const write_result = await fs_ops.writeFile({ path: filepath, content });
 	if (!write_result.ok) {

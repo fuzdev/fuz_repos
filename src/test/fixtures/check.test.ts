@@ -1,11 +1,7 @@
 import { test, assert, describe, afterAll } from 'vitest';
-import { existsSync } from 'node:fs';
-import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { validate_dependency_graph } from '#lib/graph_validation.ts';
 import { generate_publishing_plan } from '#lib/publishing_plan.ts';
-import { load_gitops_config } from '#lib/gitops_config.ts';
 import { to_release_state } from '#lib/release_state.ts';
 import { create_fixture_gitops_ops } from './mock_operations.ts';
 import { fixture_to_local_repos } from './load_repo_fixtures.ts';
@@ -207,31 +203,6 @@ describe('Error scenario fixtures', () => {
 					assert_messages(plan.errors, fixture.expected_outcomes.errors!, 'errors');
 				});
 			});
-		});
-	}
-});
-
-/**
- * Test that configs can actually be loaded.
- * This ensures the config files are valid, and list their fixture's repos as keys.
- */
-describe('Config loading validation', () => {
-	const FIXTURES_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
-
-	for (const fixture of FIXTURES) {
-		test(`${fixture.name} config loads successfully`, async () => {
-			const config_path = join(FIXTURES_DIR, 'fixtures/configs', `${fixture.name}.config.ts`);
-
-			// Verify config file exists
-			assert.ok(existsSync(config_path), `Config file should exist at ${config_path}`);
-
-			// Load and validate the config: its keys are the fixture's repos, in order
-			const config = await load_gitops_config(config_path);
-			assert.ok(config, 'Config should load successfully');
-			assert.deepEqual(
-				config.repos,
-				fixture.repos.map((r) => r.repo_name)
-			);
 		});
 	}
 });

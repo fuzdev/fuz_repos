@@ -1,7 +1,3 @@
-import { existsSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
-
 /**
  * The handful of identity fields fuz_repos reads from a Rust repo's `Cargo.toml`
  * to render it on the dashboard. Everything is optional — a workspace root has
@@ -18,18 +14,6 @@ export interface CargoMetadata {
 const CARGO_METADATA_SECTIONS: ReadonlySet<string> = new Set(['package', 'workspace.package']);
 const CARGO_METADATA_KEYS = ['name', 'version', 'description', 'repository'] as const;
 type CargoMetadataKey = (typeof CARGO_METADATA_KEYS)[number];
-
-/**
- * Best-effort read of a repo's root `Cargo.toml` for the identity fields the
- * dashboard renders. Returns `null` when there's no `Cargo.toml`.
- *
- * @param repo_dir - absolute path to the repo
- */
-export const cargo_toml_load = async (repo_dir: string): Promise<CargoMetadata | null> => {
-	const cargo_toml_path = join(repo_dir, 'Cargo.toml');
-	if (!existsSync(cargo_toml_path)) return null;
-	return cargo_toml_parse(await readFile(cargo_toml_path, 'utf8'));
-};
 
 /**
  * Extracts `name`/`version`/`description`/`repository` from the `[package]` and

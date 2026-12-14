@@ -4,11 +4,11 @@ import { assert_rejects } from '@fuzdev/fuz_util/testing.ts';
 import { join } from 'node:path';
 
 import {
-	Args,
+	GitopsReleaseTaskArgs,
 	run_gitops_release,
 	type GitopsReleaseDeps,
 	type GitopsReleaseResult
-} from '#lib/gitops_release.task.ts';
+} from '#lib/gitops_release_task.ts';
 import { parse_changeset_content } from '#lib/changeset_reader.ts';
 import type { LocalRepo } from '#lib/local_repo.ts';
 import type { ChangesetOperations, FsOperations } from '#lib/operations.ts';
@@ -102,11 +102,11 @@ const create_world = (
 	const changeset_ops: ChangesetOperations = {
 		has_changesets: async ({ repo }) => ({
 			ok: true,
-			value: changeset_files(repo.library.name).length > 0
+			value: changeset_files(repo.package_json.name).length > 0
 		}),
 		read_changesets: async () => ({ ok: true, value: [] }),
 		predict_next_version: async ({ repo }) => {
-			const bump = changeset_bump(repo.library.name);
+			const bump = changeset_bump(repo.package_json.name);
 			if (!bump) return null;
 			const current = repo.package_json.version || '0.0.0';
 			return { ok: true, version: calculate_next_version(current, bump), bump_type: bump };
@@ -127,7 +127,7 @@ const create_world = (
 		return repo;
 	};
 
-	const deps: Partial<GitopsReleaseDeps> = {
+	const deps: GitopsReleaseDeps = {
 		load_repos: async () => {
 			const local_repos = packages.map((p) => to_local_repo(p.name));
 			return {
@@ -193,9 +193,9 @@ const create_world = (
 		show: (name: string): void => {
 			registry.add(`${name}@${read_package(name).version}`);
 		},
-		step: async (args: Partial<Args> = {}): Promise<GitopsReleaseResult> =>
+		step: async (args: Partial<GitopsReleaseTaskArgs> = {}): Promise<GitopsReleaseResult> =>
 			run_gitops_release(
-				s.parse_or_throw(Args, { wetrun: true, ...args }),
+				s.parse_or_throw(GitopsReleaseTaskArgs, { wetrun: true, ...args }),
 				create_stream_log(),
 				deps
 			)
@@ -282,8 +282,8 @@ describe('run_gitops_release', () => {
 		await world.step();
 		world.publish('core', false);
 		const deps = world.deps;
-		const wait_for_package = deps.npm_ops!.wait_for_package;
-		deps.npm_ops!.wait_for_package = async (options) => {
+		const wait_for_package = deps.npm_ops.wait_for_package;
+		deps.npm_ops.wait_for_package = async (options) => {
 			world.show(options.pkg);
 			return wait_for_package(options);
 		};
@@ -435,7 +435,7 @@ describe('run_gitops_release', () => {
 
 	test('a registry that can not answer stops the step before any write', async () => {
 		const world = create_cascade();
-		world.deps.npm_ops!.view_version = async () => ({ ok: false, message: 'ENOTFOUND' });
+		world.deps.npm_ops.view_version = async () => ({ ok: false, message: 'ENOTFOUND' });
 		await assert_rejects(() => world.step(), /couldn't read the registry/);
 		assert.strictEqual(world.commits.length, 0);
 	});
@@ -450,7 +450,7 @@ describe('run_gitops_release', () => {
 		);
 		world.entries.set('b', create_mock_repos_entry({ key: 'b', branch: 'next' }));
 		const log = create_stream_log();
-		await run_gitops_release(s.parse_or_throw(Args, {}), log, world.deps);
+		await run_gitops_release(s.parse_or_throw(GitopsReleaseTaskArgs, {}), log, world.deps);
 		const lines = log.lines.join('\n');
 		assert.include(lines, 'cd ../a && gro publish');
 		assert.include(lines, 'cd ../b && gro publish --branch next');

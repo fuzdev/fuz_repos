@@ -1,7 +1,14 @@
 import { assert, describe, test } from 'vitest';
+import { fs } from '@fuzdev/gro/fs.ts';
+import { create_fs_paths } from '@fuzdev/gro/fs_paths.ts';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import { format_and_output, output_is_machine, route_human_output } from '#lib/output_helpers.ts';
 import { create_stream_log } from './test_helpers.ts';
+
+const fs_paths = create_fs_paths(fs);
 
 describe('output_is_machine', () => {
 	test('a json or markdown report on stdout is machine output', () => {
@@ -48,8 +55,26 @@ describe('format_and_output', () => {
 	test('a json or markdown document goes through `write_stdout` in one write', async () => {
 		const written: Array<string> = [];
 		const write_stdout = (content: string) => written.push(content);
-		await format_and_output({ a: 1 }, formatters, { format: 'json', write_stdout });
-		await format_and_output({ a: 2 }, formatters, { format: 'markdown', write_stdout });
+		await format_and_output(fs_paths, { a: 1 }, formatters, { format: 'json', write_stdout });
+		await format_and_output(fs_paths, { a: 2 }, formatters, { format: 'markdown', write_stdout });
 		assert.deepEqual(written, ['{"a":1}', '# doc\na is 2']);
+	});
+
+	test('an `outfile` is replaced with the document, stdout untouched', async () => {
+		const dir = await mkdtemp(join(tmpdir(), 'output_helpers_test_'));
+		try {
+			const outfile = join(dir, 'doc.json');
+			await writeFile(outfile, 'something longer that was here before');
+			const written: Array<string> = [];
+			await format_and_output(fs_paths, { a: 1 }, formatters, {
+				format: 'json',
+				outfile,
+				write_stdout: (content) => written.push(content)
+			});
+			assert.strictEqual(await readFile(outfile, 'utf8'), '{"a":1}');
+			assert.deepEqual(written, []);
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
 	});
 });

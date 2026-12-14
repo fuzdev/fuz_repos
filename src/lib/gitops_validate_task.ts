@@ -1,25 +1,23 @@
 import type { Task } from '@fuzdev/gro';
 import * as s from '@fuzdev/fuz_schema/schema.ts';
 import { meta } from '@fuzdev/fuz_schema/meta.ts';
-import { styleText as st } from 'node:util';
+import { st } from '@fuzdev/fuz_util/print.ts';
 
-import { get_gitops_ready, log_readiness_block } from './gitops_task_helpers.ts';
+import {
+	get_gitops_ready,
+	log_readiness_block,
+	type GitopsTaskDeps
+} from './gitops_task_helpers.ts';
 import { analyze_repos } from './graph_validation.ts';
 import type { DependencyAnalysis } from './dependency_graph.ts';
 import { generate_publishing_plan } from './publishing_plan.ts';
 import { log_publishing_plan } from './publishing_plan_logging.ts';
 import { log_dependency_analysis } from './log_helpers.ts';
-import { GITOPS_CONFIG_PATH_DEFAULT } from './gitops_constants.ts';
+import { create_changeset_operations, create_repos_operations } from './operations_defaults.ts';
 import { reconcile_ci, repo_has_workflows } from './ci_reconcile.ts';
 
-/** @nodocs */
-export const Args = s.object({
-	config: s.with_default(
-		meta(s.string, {
-			description: 'path to the gitops config file, absolute or relative to the cwd'
-		}),
-		GITOPS_CONFIG_PATH_DEFAULT
-	),
+/** The args of the task made by `create_gitops_validate_task`. */
+export const GitopsValidateTaskArgs = s.object({
 	registry: s.optional(
 		meta(s.string, {
 			description:
@@ -28,15 +26,25 @@ export const Args = s.object({
 	),
 	verbose: s.with_default(meta(s.boolean, { description: 'show additional details' }), false)
 });
-export type Args = s.Infer<typeof Args>;
+export type GitopsValidateTaskArgs = s.Infer<typeof GitopsValidateTaskArgs>;
 
-/** @nodocs */
-export const task: Task<Args> = {
-	Args,
+/**
+ * Makes the task that runs the read-only checks over the repos: the dependency analysis,
+ * the publishing plan, and each repo's declared `ci` against its workflows.
+ *
+ * @param get_deps - opens the task's handles, called when it runs, so its help needs none
+ */
+export const create_gitops_validate_task = (
+	get_deps: () => GitopsTaskDeps
+): Task<GitopsValidateTaskArgs> => ({
 	summary:
 		'validate gitops configuration by running all read-only commands and checking for issues',
+	Args: GitopsValidateTaskArgs,
 	run: async ({ task_args, log }) => {
-		const { config, registry, verbose } = task_args;
+		const { config, fs_paths, repos } = get_deps();
+		const { registry, verbose } = task_args;
+		const repos_ops = create_repos_operations(repos);
+		const changeset_ops = create_changeset_operations(fs_paths);
 
 		log.info(st('cyan', 'Running Gitops Validation Suite'));
 		log.info(st('dim', 'This runs all read-only commands and checks for consistency.'));
@@ -56,7 +64,10 @@ export const task: Task<Args> = {
 
 		// Load repos once (shared by all commands), as they sit, and say which aren't at rest
 		log.info(st('dim', 'Loading repositories...'));
-		const { local_repos } = await get_gitops_ready({ config, registry, log });
+		const { local_repos } = await get_gitops_ready(
+			{ repos_ops, fs_paths },
+			{ config, registry, log }
+		);
 		log.info(st('dim', `   Found ${local_repos.length} local repos`));
 		log_readiness_block(local_repos, log);
 
@@ -116,7 +127,7 @@ export const task: Task<Args> = {
 		log.info(st('yellow', 'Running gitops_plan...'));
 		const plan_start = Date.now();
 		try {
-			const plan = await generate_publishing_plan(local_repos, { verbose });
+			const plan = await generate_publishing_plan(local_repos, { verbose, ops: changeset_ops });
 			const plan_duration = Date.now() - plan_start;
 
 			const warnings = plan.warnings.length;
@@ -157,12 +168,14 @@ export const task: Task<Args> = {
 		const ci_start = Date.now();
 		try {
 			const ci_drift = reconcile_ci(
-				local_repos.map((r) => ({
-					repo_url: r.entry.url,
-					ci: r.entry.ci,
-					has_workflows: repo_has_workflows(r.repo_dir),
-					archived: r.entry.archived
-				}))
+				await Promise.all(
+					local_repos.map(async (r) => ({
+						repo_url: r.entry.url,
+						ci: r.entry.ci,
+						has_workflows: await repo_has_workflows(fs_paths, r.repo_dir),
+						archived: r.entry.archived
+					}))
+				)
 			);
 			const ci_duration = Date.now() - ci_start;
 			const drift_details = ci_drift.map((d) =>
@@ -250,4 +263,4 @@ export const task: Task<Args> = {
 			throw new Error('Validation failed');
 		}
 	}
-};
+});

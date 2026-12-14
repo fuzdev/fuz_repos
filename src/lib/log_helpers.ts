@@ -1,5 +1,5 @@
 import type { Logger } from '@fuzdev/fuz_util/log.ts';
-import { styleText as st } from 'node:util';
+import { st } from '@fuzdev/fuz_util/print.ts';
 
 import type { DependencyAnalysis } from './dependency_graph.ts';
 

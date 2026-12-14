@@ -61,7 +61,7 @@ export const to_dependency_updates = (
 			if (!new_version || !needs_update(current_version, new_version)) continue;
 			const range_bump = to_range_update_bump(current_version, new_version);
 			updates.push({
-				dependent_package: repo.library.name,
+				dependent_package: repo.package_json.name,
 				updated_dependency: dep_name,
 				current_version,
 				new_version,

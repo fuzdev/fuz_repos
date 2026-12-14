@@ -37,7 +37,7 @@
     "@fuzdev/fuz_schema": ">=0.8.0",
     "@fuzdev/fuz_ui": ">=0.242.0",
     "@fuzdev/fuz_util": ">=0.88.0",
-    "@fuzdev/gro": ">=0.243.0",
+    "@fuzdev/gro": ">=0.245.0",
     "@sveltejs/kit": "^3",
     "svelte": "^5"
   },

@@ -8,9 +8,9 @@
  */
 
 import type { Logger } from '@fuzdev/fuz_util/log.ts';
-import { existsSync } from 'node:fs';
-import { readdir, readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import type { FsReadDir } from '@fuzdev/gro/fs.ts';
+import type { FsPaths } from '@fuzdev/gro/fs_paths.ts';
+import { posix_join } from '@fuzdev/fuz_util/path.ts';
 
 import type { LocalRepo } from './local_repo.ts';
 import { compare_bump_types, calculate_next_version, type BumpType } from './version_utils.ts';
@@ -82,52 +82,48 @@ export const parse_changeset_content = (
 	};
 };
 
-export const parse_changeset_file = async (
-	filepath: string,
-	log?: Logger
-): Promise<ChangesetInfo | null> => {
-	try {
-		const content = await readFile(filepath, 'utf8');
-		const filename = filepath.split('/').pop() || '';
-
-		const result = parse_changeset_content(content, filename);
-
-		if (!result) {
-			log?.warn(`  Invalid changeset format in ${filepath}`);
-		}
-
-		return result;
-	} catch (error) {
-		log?.error(`  Failed to parse changeset ${filepath}: ${error}`);
-		return null;
+/**
+ * Opens a repo's `.changeset/` and lists its changeset files, sorted, leaving out `README.md`.
+ *
+ * @returns the directory and its changesets' names, or `null` when the repo has no `.changeset/`
+ * @throws `FsError` - if the directory can't be opened or listed
+ */
+const open_changesets = async (
+	fs_paths: Pick<FsPaths, 'open_dir_path'>,
+	repo: LocalRepo
+): Promise<{ dir: FsReadDir; filenames: Array<string> } | null> => {
+	const dir = await fs_paths.open_dir_path(posix_join(repo.repo_dir, '.changeset'));
+	if (dir === null) return null;
+	const filenames: Array<string> = [];
+	for await (const { name } of dir.list()) {
+		if (name.endsWith('.md') && name !== 'README.md') filenames.push(name);
 	}
+	return { dir, filenames: filenames.sort() };
 };
 
+/**
+ * Reads a repo's changesets, warning on and leaving out each whose format is invalid.
+ *
+ * @returns the changesets, none when the repo has no `.changeset/`
+ * @throws `FsError` - if one can't be read, so a changeset never goes missing from a plan unsaid
+ */
 export const read_changesets = async (
+	fs_paths: Pick<FsPaths, 'open_dir_path'>,
 	repo: LocalRepo,
 	log?: Logger
 ): Promise<Array<ChangesetInfo>> => {
-	const changesets_dir = join(repo.repo_dir, '.changeset');
-
-	try {
-		const files = await readdir(changesets_dir);
-		const changeset_files = files.filter((f) => f.endsWith('.md') && f !== 'README.md');
-
-		const changesets: Array<ChangesetInfo> = [];
-
-		for (const file of changeset_files) {
-			const filepath = join(changesets_dir, file);
-			const changeset = await parse_changeset_file(filepath, log);
-			if (changeset) {
-				changesets.push(changeset);
-			}
+	const opened = await open_changesets(fs_paths, repo);
+	if (opened === null) return [];
+	const changesets: Array<ChangesetInfo> = [];
+	for (const filename of opened.filenames) {
+		const changeset = parse_changeset_content(await opened.dir.read_text(filename), filename);
+		if (changeset) {
+			changesets.push(changeset);
+		} else {
+			log?.warn(`  Invalid changeset format in ${posix_join(opened.dir.path, filename)}`);
 		}
-
-		return changesets;
-	} catch (_error) {
-		// No .changeset directory or error reading
-		return [];
 	}
+	return changesets;
 };
 
 /**
@@ -166,20 +162,14 @@ export const determine_bump_from_changesets = (
  * or contains only `README.md`.
  *
  * @returns true if repo has unpublished changesets
+ * @throws `FsError` - if the directory can't be opened or listed
  */
-export const has_changesets = async (repo: LocalRepo): Promise<boolean> => {
-	const changesets_dir = join(repo.repo_dir, '.changeset');
-	if (!existsSync(changesets_dir)) {
-		return false;
-	}
-
-	try {
-		const files = await readdir(changesets_dir);
-		// Look for markdown files that aren't the README
-		return files.some((file) => file.endsWith('.md') && file !== 'README.md');
-	} catch {
-		return false;
-	}
+export const has_changesets = async (
+	fs_paths: Pick<FsPaths, 'open_dir_path'>,
+	repo: LocalRepo
+): Promise<boolean> => {
+	const opened = await open_changesets(fs_paths, repo);
+	return opened !== null && opened.filenames.length > 0;
 };
 
 /**
@@ -194,15 +184,16 @@ export const has_changesets = async (repo: LocalRepo): Promise<boolean> => {
  * @returns predicted version and bump type, or null if no changesets
  */
 export const predict_next_version = async (
+	fs_paths: Pick<FsPaths, 'open_dir_path'>,
 	repo: LocalRepo,
 	log?: Logger
 ): Promise<{ version: string; bump_type: BumpType } | null> => {
-	const changesets = await read_changesets(repo, log);
+	const changesets = await read_changesets(fs_paths, repo, log);
 	if (changesets.length === 0) {
 		return null;
 	}
 
-	const bump_type = determine_bump_from_changesets(changesets, repo.library.name);
+	const bump_type = determine_bump_from_changesets(changesets, repo.package_json.name);
 	if (!bump_type) {
 		return null;
 	}
@@ -211,7 +202,7 @@ export const predict_next_version = async (
 	const next_version = calculate_next_version(current_version, bump_type);
 
 	log?.debug(
-		`  Predicted ${repo.library.name}: ${current_version} → ${next_version} (${bump_type})`
+		`  Predicted ${repo.package_json.name}: ${current_version} → ${next_version} (${bump_type})`
 	);
 
 	return {

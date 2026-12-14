@@ -1,5 +1,5 @@
 import type { Logger } from '@fuzdev/fuz_util/log.ts';
-import { join } from 'node:path';
+import { posix_join } from '@fuzdev/fuz_util/path.ts';
 
 import type { LocalRepo } from './local_repo.ts';
 import type { DependencyUpdate } from './publishing_plan.ts';
@@ -9,11 +9,6 @@ import {
 } from './changeset_generator.ts';
 import { needs_update, to_updated_range, type VersionStrategy } from './version_utils.ts';
 import type { GitOperations, FsOperations, NpmOperations } from './operations.ts';
-import {
-	default_git_operations,
-	default_fs_operations,
-	default_npm_operations
-} from './operations_defaults.ts';
 
 export interface UpdatePackageJsonOptions {
 	strategy?: VersionStrategy;
@@ -23,9 +18,9 @@ export interface UpdatePackageJsonOptions {
 	 */
 	changeset?: boolean;
 	log?: Logger;
-	git_ops?: GitOperations;
-	fs_ops?: FsOperations;
-	npm_ops?: NpmOperations;
+	git_ops: GitOperations;
+	fs_ops: FsOperations;
+	npm_ops: NpmOperations;
 }
 
 const DEPENDENCY_SECTIONS = ['dependencies', 'devDependencies', 'peerDependencies'] as const;
@@ -66,25 +61,18 @@ const to_json_indent = (content: string): string => /^([ \t]+)\S/m.exec(content)
 export const update_package_json = async (
 	repo: LocalRepo,
 	updates: ReadonlyArray<DependencyUpdate>,
-	options: UpdatePackageJsonOptions = {}
+	options: UpdatePackageJsonOptions
 ): Promise<void> => {
-	const {
-		strategy = 'caret',
-		changeset = false,
-		log,
-		git_ops = default_git_operations,
-		fs_ops = default_fs_operations,
-		npm_ops = default_npm_operations
-	} = options;
+	const { strategy = 'caret', changeset = false, log, git_ops, fs_ops, npm_ops } = options;
 	if (updates.length === 0) return;
 	const versions: Map<string, string> = new Map(
 		updates.map((u) => [u.updated_dependency, u.new_version])
 	);
 
-	const package_json_path = join(repo.repo_dir, 'package.json');
+	const package_json_path = posix_join(repo.repo_dir, 'package.json');
 
 	// Read current package.json
-	const content_result = await fs_ops.readFile({ path: package_json_path, encoding: 'utf8' });
+	const content_result = await fs_ops.readFile({ path: package_json_path });
 	if (!content_result.ok) {
 		throw new Error(`Failed to read package.json: ${content_result.message}`);
 	}
@@ -111,7 +99,7 @@ export const update_package_json = async (
 		// it behind, so an unchanged one means it changed since — fail rather than skip its changeset
 		if (changeset) {
 			throw new Error(
-				`${repo.library.name}'s package.json already names every updated version, so it ` +
+				`${repo.package_json.name}'s package.json already names every updated version, so it ` +
 					`would republish without its auto-changeset — it changed since the plan read it`
 			);
 		}
@@ -130,8 +118,8 @@ export const update_package_json = async (
 	const staged: Array<string> = [];
 
 	// the lockfile follows the ranges into the same commit
-	const lockfile_path = join(repo.repo_dir, 'package-lock.json');
-	const lockfile_before = await fs_ops.readFile({ path: lockfile_path, encoding: 'utf8' });
+	const lockfile_path = posix_join(repo.repo_dir, 'package-lock.json');
+	const lockfile_before = await fs_ops.readFile({ path: lockfile_path });
 	if (!lockfile_before.ok && lockfile_before.kind !== 'not_found') {
 		throw new Error(`Failed to read package-lock.json: ${lockfile_before.message}`);
 	}
@@ -147,7 +135,7 @@ export const update_package_json = async (
 					(restored.ok ? '' : ` (restoring it failed too: ${restored.message})`)
 			);
 		}
-		const lockfile_after = await fs_ops.readFile({ path: lockfile_path, encoding: 'utf8' });
+		const lockfile_after = await fs_ops.readFile({ path: lockfile_path });
 		if (!lockfile_after.ok) {
 			throw new Error(`Failed to read package-lock.json: ${lockfile_after.message}`);
 		}

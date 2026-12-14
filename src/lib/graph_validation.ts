@@ -59,7 +59,7 @@ export const validate_dependency_graph = (repos: Array<LocalRepo>): GraphValidat
 		order,
 		(name) => graph.get_prod_peer_dependencies(name),
 		undefined,
-		to_rank(repos.map((r) => r.library.name))
+		to_rank(repos.map((r) => r.package_json.name))
 	);
 
 	return {

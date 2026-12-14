@@ -162,9 +162,9 @@ re-deriving it from the checkout and its branches:
 missing or not a repo, or its probe failed (`probe_error`). A pin's facts are
 decided as any entry's; that it's pinned is its own field. The text
 summary's `clean · on branches · pinned` counts read `on_branch`. The gitops
-tasks read readiness from these facts: `gro task src/lib/gitops_release.task.ts` holds a rewrite
+tasks read readiness from these facts: `gro task src/tasks/gitops_release.task.ts` holds a rewrite
 or publish in a repo not at rest (see [Publishing](publishing.md#readiness)),
-`gro task src/lib/gitops_sync.task.ts` refuses one off its branch, dirty, or mid-operation (see
+`gro task src/tasks/gitops_sync.task.ts` refuses one off its branch, dirty, or mid-operation (see
 [Troubleshooting](troubleshooting.md)), and the diagnostics list them.
 
 Readiness wants `followed` too: a followed branch that's unborn (no commit

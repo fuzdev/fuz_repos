@@ -3,10 +3,10 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { LibraryJson } from '@fuzdev/fuz_util/library_json.ts';
 import type { PackageJson } from '@fuzdev/fuz_util/package_json.ts';
-import { Library } from '@fuzdev/fuz_ui/library.svelte.ts';
 import { Logger } from '@fuzdev/fuz_util/log.ts';
 
 import type { LocalRepo } from '#lib/local_repo.ts';
+import type { LocalRepoWithLibrary } from '#lib/local_repo_library.ts';
 import type {
 	ChangesetOperations,
 	GitOperations,
@@ -105,11 +105,9 @@ export const create_mock_library_json = (options: MockRepoOptions): LibraryJson 
  */
 export const create_mock_repo = (options: MockRepoOptions): LocalRepo => {
 	const { name, deps = {}, dev_deps = {}, peer_deps = {}, kind = 'npm' } = options;
-	const library_json = create_mock_library_json(options);
 
 	return {
 		kind,
-		library: new Library(library_json),
 		package_json: create_mock_package_json(options),
 		repo_dir: `/test/${name}`,
 		entry: create_mock_repos_entry({ key: name }),
@@ -118,6 +116,14 @@ export const create_mock_repo = (options: MockRepoOptions): LocalRepo => {
 		peer_dependencies: new Map(Object.entries(peer_deps))
 	};
 };
+
+/**
+ * Creates a mock LocalRepo with its library metadata, as `gitops_sync` loads one
+ */
+export const create_mock_repo_with_library = (options: MockRepoOptions): LocalRepoWithLibrary => ({
+	...create_mock_repo(options),
+	library_json: create_mock_library_json(options)
+});
 
 /** Every operations group, as the mock factories build them. */
 export interface MockGitopsOps {
@@ -181,7 +187,7 @@ export const create_mock_package_json_files = (
 
 	for (const repo of repos) {
 		const version =
-			updatedVersions.get(repo.library.name) ||
+			updatedVersions.get(repo.package_json.name) ||
 			incrementPatch(repo.package_json.version || '0.0.0');
 
 		const packageJson = {

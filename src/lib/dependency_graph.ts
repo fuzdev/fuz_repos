@@ -65,9 +65,9 @@ export class DependencyGraph {
 	constructor(repos: Array<LocalRepo>) {
 		// first pass: create nodes
 		for (const repo of repos) {
-			const { library, package_json } = repo;
+			const { package_json } = repo;
 			const node: DependencyNode = {
-				name: library.name,
+				name: package_json.name,
 				version: package_json.version || '0.0.0',
 				dependencies: new Map(),
 				dependents: new Set()
@@ -90,8 +90,8 @@ export class DependencyGraph {
 				}
 			}
 
-			this.nodes.set(library.name, node);
-			this.edges.set(library.name, new Set());
+			this.nodes.set(package_json.name, node);
+			this.edges.set(package_json.name, new Set());
 		}
 
 		// second pass: build edges (dependents) for internal dependencies

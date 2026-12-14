@@ -17,7 +17,7 @@
  */
 
 import type { Logger } from '@fuzdev/fuz_util/log.ts';
-import { styleText as st } from 'node:util';
+import { st } from '@fuzdev/fuz_util/print.ts';
 
 import { repo_is_npm, type LocalRepo } from './local_repo.ts';
 import { validate_dependency_graph } from './graph_validation.ts';
@@ -31,7 +31,6 @@ import {
 } from './version_utils.ts';
 import type { ChangesetOperations } from './operations.ts';
 import type { RegistryVersion } from './npm_registry.ts';
-import { default_changeset_operations } from './operations_defaults.ts';
 import { calculate_dependency_updates, to_dependency_updates } from './publishing_plan_helpers.ts';
 
 export interface VersionChange {
@@ -147,7 +146,7 @@ export interface PublishingPlan {
 
 export interface GeneratePlanOptions {
 	log?: Logger;
-	ops?: ChangesetOperations;
+	ops: ChangesetOperations;
 	verbose?: boolean;
 	/**
 	 * What the registry shows for each package's current version, by name. With
@@ -173,9 +172,9 @@ export interface GeneratePlanOptions {
  */
 export const generate_publishing_plan = async (
 	all_repos: Array<LocalRepo>,
-	options: GeneratePlanOptions = {}
+	options: GeneratePlanOptions
 ): Promise<PublishingPlan> => {
-	const { log, ops = default_changeset_operations, verbose = false, registry } = options;
+	const { log, ops, verbose = false, registry } = options;
 	log?.info(st('cyan', 'Generating publishing plan...'));
 
 	const warnings: Array<string> = [];
@@ -189,7 +188,7 @@ export const generate_publishing_plan = async (
 	if (non_npm_repos.length > 0) {
 		info.push(
 			`Excluded ${non_npm_repos.length} non-npm repo(s) from publishing: ` +
-				non_npm_repos.map((r) => r.library.name).join(', ')
+				non_npm_repos.map((r) => r.package_json.name).join(', ')
 		);
 	}
 	const repos = all_repos.filter(repo_is_npm);
@@ -212,10 +211,12 @@ export const generate_publishing_plan = async (
 
 	const changeset_presence: Map<string, ChangesetPresence> = new Map(
 		await Promise.all(
-			repos.map(async (repo) => [repo.library.name, await ops.has_changesets({ repo })] as const)
+			repos.map(
+				async (repo) => [repo.package_json.name, await ops.has_changesets({ repo })] as const
+			)
 		)
 	);
-	const repo_by_name: Map<string, LocalRepo> = new Map(repos.map((r) => [r.library.name, r]));
+	const repo_by_name: Map<string, LocalRepo> = new Map(repos.map((r) => [r.package_json.name, r]));
 	// one the registry has never seen that some package depends on is a first publish
 	// still propagating (npm answers E404 until it shows), or one that failed: never an app
 	const prod_peer_dependencies: Set<string> = new Set(
@@ -297,7 +298,7 @@ export const generate_publishing_plan = async (
 	// Worded once the cascade settled whether each such repo publishes
 	for (const repo of repos_without_bump) {
 		warnings.push(
-			await describe_changesets_without_bump(repo, changes.has(repo.library.name), ops)
+			await describe_changesets_without_bump(repo, changes.has(repo.package_json.name), ops)
 		);
 	}
 
@@ -312,13 +313,13 @@ export const generate_publishing_plan = async (
 		order,
 		(name) => graph.get_prod_peer_dependencies(name),
 		new Set(changes.keys()),
-		to_rank(repos.map((r) => r.library.name))
+		to_rank(repos.map((r) => r.package_json.name))
 	);
 
 	const not_out = new Set([...awaiting_registry.map((a) => a.name), ...never_published]);
 	const no_changes: Array<string> = [];
 	for (const repo of repos) {
-		const name = repo.library.name;
+		const name = repo.package_json.name;
 		if (changes.has(name) || not_out.has(name)) continue;
 		const presence = changeset_presence.get(name);
 		if (presence?.ok && !presence.value) {
@@ -422,7 +423,7 @@ const read_changeset_detail = async (
 	ops: ChangesetOperations,
 	log: Logger | undefined
 ): Promise<VerboseChangesetDetail | null> => {
-	const pkg_name = repo.library.name;
+	const pkg_name = repo.package_json.name;
 	const read = await ops.read_changesets({ repo, log });
 	if (!read.ok) return null;
 	const files = read.value
@@ -447,7 +448,7 @@ const describe_changesets_without_bump = async (
 	publishes: boolean,
 	ops: ChangesetOperations
 ): Promise<string> => {
-	const pkg_name = repo.library.name;
+	const pkg_name = repo.package_json.name;
 	const consequence = publishes
 		? 'it takes no bump from them and publishes only as the auto-generated change a dependency update requires'
 		: 'it will not publish';

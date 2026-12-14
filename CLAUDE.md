@@ -893,7 +893,7 @@ the key resolution (`local_repo.resolve.test.ts`).
   SvelteKit routes dir (`src/routes/` by default, overridable with `--outdir`).
   These are committed (the site renders from them).
 - **Caches** (gitignored, under `.gro/`) — the fetch-value cache at
-  `.gro/build/fetch/`, and, in each repo `gitops_sync` analyzes, the
+  `.gro/fetch/`, and, in each repo `gitops_sync` analyzes, the
   `svelte-docinfo` library metadata at `.gro/library.json` (written by gro's
   `library_load_from_repo`, keyed by a clean `HEAD`). The other tasks read
   `package.json` alone and write no cache.

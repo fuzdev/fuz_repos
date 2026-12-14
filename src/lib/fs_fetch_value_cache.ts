@@ -32,7 +32,7 @@ export interface FetchCache {
  *
  * @param fs_paths - opens the cache file
  * @param name - cache filename (without .json extension)
- * @param dir - cache directory (defaults to `.gro/build/fetch/`)
+ * @param dir - cache directory (defaults to `.gro/fetch/`)
  * @returns cache object with Map-based data and `save()` method
  */
 export const create_fs_fetch_value_cache = async (

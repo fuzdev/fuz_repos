@@ -12,28 +12,23 @@ import { read_path_if_exists, write_path } from './fs_path_helpers.ts';
 
 // TODO upstream to Gro probably, and rename/redesign?
 
+/** A `fetch_value` cache loaded from disk, whose changes `save` writes back. */
 export interface FetchCache {
 	name: string;
 	data: FetchValueCache; // TODO probably expose an API for this instead of passing the map directly
 	/**
-	 * @returns true if anything changed, false if no-op
+	 * Writes the cache file if `data` differs from what was loaded, creating its directory.
+	 * Resolves to whether it wrote.
 	 */
 	save: () => Promise<boolean>;
 }
 
 /**
- * Creates file-system backed cache for `fuz_util`'s `fetch.js` API responses.
+ * Loads a cache for fuz_util's `fetch_value` from `<dir>/<name>.json`, empty when there's no
+ * file. A file that doesn't parse is deleted, and the cache starts empty.
  *
- * Cache invalidation strategy: If cache file can't be read or parsed, entire
- * cache is cleared (delete file) and starts fresh. This handles format changes.
- *
- * Uses `structuredClone` to track changes - only writes to disk if data modified.
- * Formatted with gro's `format_file` before writing for version control friendliness.
- *
- * @param fs_paths - opens the cache file
- * @param name - cache filename (without .json extension)
- * @param dir - cache directory (defaults to `.gro/fetch/`)
- * @returns cache object with Map-based data and `save()` method
+ * @param name - the cache's filename, without the `.json`
+ * @param dir - absolute, or relative to the project (defaults to `.gro/fetch` in the project)
  */
 export const create_fs_fetch_value_cache = async (
 	fs_paths: Pick<FsPaths, 'open_path' | 'project'>,

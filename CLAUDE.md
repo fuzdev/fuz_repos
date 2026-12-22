@@ -580,8 +580,8 @@ class Repo {
 }
 
 interface LocalRepo {
-	// `npm` repos (with a package.json) take part in publishing; `cargo` repos
-	// (a Rust Cargo.toml, no package.json) are dashboard-only — see below.
+	// `npm` repos take part in publishing; `cargo` repos (a Rust Cargo.toml, and no
+	// package.json or a private one with no version) are dashboard-only — see below.
 	kind: 'npm' | 'cargo';
 	package_json: PackageJson;
 	repo_dir: string;
@@ -606,8 +606,9 @@ interface LocalRepoPath {
 
 ### Non-npm repos (dashboard-only)
 
-A configured repo without a `package.json` but with a Rust `Cargo.toml` (e.g.
-`tsv`) loads as a `kind: 'cargo'` `LocalRepo`. It has no npm identity, so there's
+A configured repo with a Rust `Cargo.toml`, and either no `package.json` or a
+private one with no `version` (a development root, e.g. `tsv`), loads as a
+`kind: 'cargo'` `LocalRepo`. It has no npm identity, so there's
 no `svelte-docinfo` analysis and no dependency graph — `local_repo.ts` synthesizes
 a `package_json` named by the registry key and URL, with best-effort version/description from the root
 `Cargo.toml` (via `cargo_toml.ts`). These repos are still

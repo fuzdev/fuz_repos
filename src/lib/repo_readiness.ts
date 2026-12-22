@@ -1,31 +1,13 @@
 /**
- * Whether each configured repo sits where the registry puts it, read from the
- * entries `repos status --json` reports: the facts `gitops_release` holds a
- * rewrite or publish on, the ones `gitops_sync` refuses or warns on, and the
- * at-rest block the read-only diagnostics print.
+ * Whether each configured repo sits where the registry puts it, read from the entries
+ * `repos status --json` reports. `gitops_release` holds a rewrite or publish on what's
+ * wrong, `gitops_sync` refuses or warns on it, and the read-only diagnostics print it.
  *
- * Pure — a report's facts in, problems and their messages out; no git calls.
- * The facts are decided on the Rust side (`at_rest`, `fetch_error`, a
- * checkout's `busy`, `needs_human`); this reads them, never re-derives them.
+ * The Rust side decides the facts (`at_rest`, `fetch_error`, a checkout's `busy`,
+ * `needs_human`). This module runs no git, and reads the facts without re-deriving them.
  *
- * Three readings:
- *
- * - **at rest** (`repo_readiness_at_rest`) — the primary checkout on the
- *   branch the entry follows, clean (untracked files count), no operation in
- *   progress, and that branch in sync with its origin upstream as of the
- *   local remote-tracking refs. What the diagnostics report.
- * - **ready to publish** (`repo_readiness_for_publish`) — at rest, except
- *   that the followed branch may be ahead of origin (origin's tip is then an
- *   ancestor, so the plan misses nothing and the release push is still a
- *   fast-forward), and also fetched without error (so the relation is
- *   origin's current word), no other live Claude Code session in the primary
- *   checkout (the release step commits there), and nothing the entry leaves to a
- *   person (`needs_human`).
- * - **ready to generate** (`repo_readiness_for_gen`) — what `gitops_sync`
- *   needs before it writes the dashboard's site data: the primary checkout
- *   on its branch, clean, and idle, since the site pairs each repo's local
- *   tree with origin's CI. The followed branch's relation to origin and a
- *   failed fetch only warn.
+ * Each use has its own bar: `repo_readiness_at_rest`, `repo_readiness_for_publish`, and
+ * `repo_readiness_for_gen`.
  *
  * @module
  */
@@ -66,11 +48,12 @@ export interface RepoReadiness {
 }
 
 /**
- * The ways an entry's primary checkout isn't at rest where the registry puts
- * it, from its `at_rest` facts: empty when it is.
+ * The ways an entry's primary checkout isn't at rest where the registry puts it: off the
+ * branch the entry follows, dirty (untracked files count), or mid-operation, or that branch
+ * isn't in sync with origin as of the local remote-tracking refs. An entry that follows no
+ * branch gives `no_branch`. Empty when it's at rest.
  *
- * @param entry - the entry as `repos status --json` reported it
- * @returns the problems, in a fixed order: unprobed alone, else branch, dirt, operation, then the followed branch's relation
+ * An entry with no checkout to read, such as a missing one, gives `unprobed` alone.
  */
 export const repo_readiness_at_rest = (entry: ReposEntryStatus): Array<RepoReadinessProblem> => {
 	const { at_rest, branch } = entry;
@@ -93,19 +76,19 @@ export const repo_readiness_at_rest = (entry: ReposEntryStatus): Array<RepoReadi
 };
 
 /**
- * The ways an entry isn't ready for a release step to rewrite or publish it:
- * not at rest (`repo_readiness_at_rest`) other than its followed branch being
- * ahead of origin, its fetch failed, another live session works in its
- * primary checkout, or it has a `needs_human` reason. Ahead is ready: origin's
- * tip is an ancestor of the branch, so the plan misses nothing and `gro
- * publish`'s push stays a fast-forward, pushing those commits with the
- * release. A reason restating
- * an at-rest problem (the primary's operation or detached HEAD) is left out,
- * and a `default_branch_*` reason stands in for the followed-branch problem
+ * The ways an entry isn't ready for a release step to rewrite or publish it: its
+ * `repo_readiness_at_rest` problems, a failed fetch, another live session in its primary
+ * checkout, and its `needs_human` reasons. Empty when it's ready.
+ *
+ * A followed branch ahead of origin is ready. Origin's tip is an ancestor of it, so the
+ * plan misses nothing and the release's push is still a fast-forward.
+ *
+ * A reason that restates the primary's operation or detached
+ * HEAD is left out, and a `default_branch_*` reason replaces the followed-branch problem
  * it explains.
  *
- * @param entry - the entry as `repos status --fetch --json` reported it
- * @returns the problems; empty when the entry is ready
+ * @param entry - from a `repos status --fetch --json` report, or its relation to origin may be
+ * stale
  */
 export const repo_readiness_for_publish = (
 	entry: ReposEntryStatus
@@ -146,20 +129,18 @@ export const repo_readiness_for_publish = (
 	return problems;
 };
 
-/** Options for the messages naming what's wrong and the fix. */
 export interface RepoReadinessFormatOptions {
-	/** The `repos` invocation fixes name; `repos --registry <path>` when the run passed one. */
+	/**
+	 * The `repos` invocation a fix names, from `to_repos_command` when the run passed `--registry`.
+	 *
+	 * @default `'repos'`
+	 */
 	repos_command?: string;
 }
 
 /**
- * What a readiness problem says is wrong with the repo keyed `key`, and the
- * fix, when there is one to name.
- *
- * @param key - the repo's registry key
- * @param problem - one of the repo's readiness problems
- * @param options - the `repos` invocation fixes name
- * @returns what's wrong, and the fix
+ * What a readiness problem says is wrong with the repo keyed `key`, and how to fix it, as
+ * two fragments for one line.
  */
 export const format_repo_readiness_problem = (
 	key: string,
@@ -225,16 +206,12 @@ export interface ReleaseReadiness {
 }
 
 /**
- * Reads a `repos status --fetch --json` report for a release step: each key's
- * entry ready (`repo_readiness_for_publish`), the report fetched, and busy
- * detection available, since a live session it can't vouch for may be working
- * in any checkout. A step commits rewrites in a dependent and names packages
- * to publish, so a repo that isn't ready is held, and the reasons say how to
- * fix it.
+ * What keeps a release step from rewriting or publishing the repos of `keys`, read from a
+ * `repos status --fetch --json` report (`repo_readiness_for_publish`). A key the report
+ * lacks isn't ready.
  *
- * @param options.report - the report, made with `--fetch`
- * @param options.keys - the registry keys the step may rewrite or publish
- * @returns the report-wide problems, and each not-ready repo's
+ * An unfetched report goes in `global`. So does unavailable busy detection, since a live
+ * session it can't vouch for may be working in any checkout.
  */
 export const check_release_readiness = (
 	options: {
@@ -280,20 +257,15 @@ export const check_release_readiness = (
 };
 
 /**
- * An entry's problems for `gitops_sync`, split by what they do to the run:
- * `refused` stops it, `warned` is logged. Off its branch, dirty, or mid-operation
- * refuses, since the site would show that working tree's modules beside origin's
- * CI — unless `allow_dirty`, which reads the repo as it sits and warns instead.
- * A checkout that can't be read, or an entry following no branch (only a
- * reference follows none, and the config refuses references), always
- * refuses. The followed branch not in sync
- * with origin (behind, say: CI is origin's tip, the modules the local tree) and
- * a failed fetch (the last fetch's view stands) warn. Busy sessions and
- * `needs_human` reasons don't matter: generating writes nothing in the repo.
+ * An entry's problems for `gitops_sync`: `refused` ones stop the run, and `warned` ones are
+ * logged.
  *
- * @param entry - the entry as `repos status --json` reported it
- * @param options.allow_dirty - read a repo off its branch, dirty, or mid-operation as it sits
- * @returns the problems that refuse, and those that warn
+ * Off its branch, dirty, or mid-operation is refused, since the site would show that
+ * working tree's modules beside origin's CI. `allow_dirty` reads such a repo as it sits and
+ * warns instead. An entry that can't be read or follows no branch is refused either way.
+ *
+ * A followed branch not in sync with origin and a failed fetch only warn. Busy sessions and
+ * `needs_human` reasons are left out, since generating moves nothing in the repo.
  */
 export const repo_readiness_for_gen = (
 	entry: ReposEntryStatus,
@@ -324,14 +296,12 @@ export const repo_readiness_for_gen = (
 };
 
 /**
- * Checks a `repos status --json` report on the repos `gitops_sync` generates
- * the site data from (`repo_readiness_for_gen`).
+ * Whether `gitops_sync` can generate the site data from the repos of `keys`, by
+ * `repo_readiness_for_gen`. On failure `lines` has one per refused problem, naming the repo
+ * and the fix, and `message` is the whole refusal. `warnings` has the problems that only
+ * warn, either way. A key the report lacks is refused.
  *
- * @param options.report - the report
- * @param options.keys - the registry keys whose repos the site data reads
- * @param options.allow_dirty - read repos off their branch, dirty, or mid-operation as they sit
- * @param options.now - the current time in unix seconds, for how long ago each repo was fetched (defaults to the clock)
- * @returns `warnings`, a line per problem that doesn't refuse; and on failure also a message naming each refused repo, what's wrong, and the fix, and its `lines`
+ * @param options.now - unix seconds, for how long ago each repo was fetched (defaults to the clock)
  */
 export const check_gen_readiness = (
 	options: {
@@ -375,25 +345,18 @@ export const check_gen_readiness = (
 	return { ok: false, message, lines, warnings };
 };
 
-/**
- * The repos not at rest, for the read-only diagnostics' readiness block.
- *
- * @param entries - the entries of the repos a diagnostic reads
- * @returns each entry with at-rest problems, in the order given
- */
+/** The repos not at rest (`repo_readiness_at_rest`), in the order given. */
 export const repos_not_at_rest = (entries: ReadonlyArray<ReposEntryStatus>): Array<RepoReadiness> =>
 	entries
 		.map((entry) => ({ key: entry.key, entry, problems: repo_readiness_at_rest(entry) }))
 		.filter((r) => r.problems.length > 0);
 
 /**
- * Formats the diagnostics' readiness block: a header and a line per problem,
- * saying what each repo not at rest is doing instead — or no lines when every
- * repo is at rest. Not a failure: the diagnostics read repos as they sit.
+ * The read-only diagnostics' readiness block as lines: a header, then one per problem.
+ * Empty when every repo is at rest.
  *
- * @param not_ready - `repos_not_at_rest`'s result
- * @param now - the current time in unix seconds, for how long ago each repo was fetched
- * @returns the block's lines, unindented header first
+ * @param not_ready - from `repos_not_at_rest`
+ * @param now - unix seconds, for how long ago each repo was fetched
  */
 export const format_readiness_block = (
 	not_ready: ReadonlyArray<RepoReadiness>,
@@ -521,8 +484,10 @@ const format_needs_human = (reason: ReposNeedsHuman): string => {
 	}
 };
 
-// worded as Rust's `RemoteFailure::words` words it with its detail, so the
-// TS messages and `repos status` say the same
+/**
+ * A fetch failure in words, kept the same as Rust's `RemoteFailure::words` with its detail,
+ * so these messages and `repos status --verbose` agree.
+ */
 const format_fetch_failure = (failure: ReposFetchFailure): string => {
 	switch (failure.kind) {
 		case 'ref_gone':
@@ -592,7 +557,10 @@ const format_uncommitted = (u: ReposUncommitted): string =>
 
 const plural = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? '' : 's'}`;
 
-// relations are as of the remote-tracking refs, so a followed-branch problem says how old they are
+/**
+ * How old the remote-tracking refs behind a followed-branch problem are, as a suffix for its
+ * line. Empty for any other problem.
+ */
 const format_as_of = (
 	entry: ReposEntryStatus | null | undefined,
 	problem: RepoReadinessProblem,

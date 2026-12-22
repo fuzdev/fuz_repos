@@ -1,17 +1,7 @@
 /**
- * Shared initialization logic for all gitops tasks.
- *
- * `resolve_gitops_repos()` takes the config's registry keys, runs
- * `repos status <keys…> --json`, and resolves each key to its checkout.
- * `get_gitops_ready()` then loads each repo's `package.json` as its working
- * tree sits, without the module analysis. `log_readiness_block()` is the
- * diagnostics' report of repos not at rest (over `repo_readiness.ts`).
- *
- * Used by: `gitops_sync_task.ts`, `gitops_analyze_task.ts`, `gitops_plan_task.ts`,
- * `gitops_release_task.ts`, `gitops_validate_task.ts`, and `gitops_run_task.ts`.
- *
- * Accepts `repos_ops` to support testing via the operations pattern (see
- * `operations.ts` for dependency injection details).
+ * How the gitops tasks get their repos: the handles a project's task file passes in, and the
+ * steps from the config's registry keys to checkouts and loaded packages. Nothing here moves
+ * a branch or a working tree.
  *
  * @module
  */
@@ -37,9 +27,7 @@ import { format_readiness_block, repos_not_at_rest } from './repo_readiness.ts';
 import type { ReposStatusReport } from './repos_status.ts';
 import type { ReposOperations } from './operations.ts';
 
-/**
- * What every gitops task takes from the project's task file, which opens each handle.
- */
+/** What every gitops task takes from the project's task file, which opens each handle. */
 export interface GitopsTaskDeps {
 	/** The project's gitops config, as its `gitops.config.ts` exports it. */
 	config: GitopsConfig;
@@ -54,14 +42,13 @@ export interface GitopsTaskDeps {
 }
 
 export interface ResolveGitopsReposOptions {
-	/** The project's gitops config. */
 	config: GitopsConfig;
-	/** A `repos.toml` to use instead of the one `repos` finds walking up from the cwd. */
+	/** A `repos.toml` to use instead of the one `repos` finds from the cwd. */
 	registry?: string;
 	/**
-	 * Fetch each repo from origin first (`repos status --fetch`), which writes
-	 * remote-tracking refs and nothing else, so the report's relations to origin
-	 * are current.
+	 * Fetch each repo from origin first (`repos status --fetch`), so the report's relations to
+	 * origin are current where the fetch succeeds. It updates remote-tracking refs and moves no
+	 * branch.
 	 */
 	fetch?: boolean;
 	/**
@@ -79,13 +66,11 @@ export interface ResolveGitopsReposOptions {
 export type LoadGitopsReposOptions = Omit<ResolveGitopsReposOptions, 'config'>;
 
 /**
- * Resolves the gitops config's repos through `repos status`: takes the
- * config's registry keys, reports on them, and resolves each to its checkout,
- * in config order. Reads nothing but git state, and writes nothing but the
- * remote-tracking refs a `fetch` refreshes.
+ * Resolves the gitops config's registry keys to their checkouts through `repos status`, in
+ * config order. It writes nothing but what a `fetch` does.
  *
- * @returns the config's keys, the `repos status` report, and each repo's path and entry
- * @throws {TaskError} if the config is invalid or lists no repos, `repos status` fails, or any configured repo is unknown, a reference, missing, not a repo, unprobed, or private under a public `host`
+ * @throws {TaskError} if the config is invalid or lists no repos, `repos status` fails, or
+ * `local_repos_resolve` refuses a repo
  */
 export const resolve_gitops_repos = async (
 	repos_ops: ReposOperations,
@@ -122,14 +107,10 @@ export const resolve_gitops_repos = async (
 };
 
 /**
- * Central initialization function for the publishing and dependency tasks
- * (`gitops_analyze`, `gitops_plan`, `gitops_release`, `gitops_validate`):
- * resolves the config's repos through `repos status` (`resolve_gitops_repos`),
- * then loads each repo as its working tree sits (`local_repo_load`) with no
- * module analysis — those tasks read each package's name, version, and
- * dependencies, never its modules — so it moves no ref and writes nothing.
+ * Resolves the config's repos (`resolve_gitops_repos`) and loads each from its `package.json`
+ * as its working tree sits (`local_repo_load`), with no module analysis. The repos are in
+ * config order.
  *
- * @returns the loaded repos, in config order, and the `repos status` report they came from
  * @throws {TaskError} if resolving the repos or loading them fails
  */
 export const get_gitops_ready = async (
@@ -144,14 +125,10 @@ export const get_gitops_ready = async (
 };
 
 /**
- * Logs the diagnostics' readiness block as warnings (stderr, so a `--format
- * json` or `markdown` document on stdout stays clean): each npm repo not at
- * rest, and how. Logs nothing when every one is at rest. Reads the entries
- * `repos status` already reported, from local refs.
+ * Logs each npm repo that isn't at rest, and how, or nothing when every one is. The lines are
+ * warnings, which go to stderr, so a document on stdout stays clean.
  *
- * @param local_repos - the loaded repos; the npm ones are reported
- * @param log - where the warnings go
- * @param now - the current time in unix seconds (defaults to the clock)
+ * @param now - unix seconds (defaults to the clock)
  */
 export const log_readiness_block = (
 	local_repos: ReadonlyArray<LocalRepo>,

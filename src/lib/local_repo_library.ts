@@ -1,7 +1,7 @@
 /**
  * Loads local repos with the library metadata the dashboard renders. It's apart
- * from `local_repo.ts` because gro's analysis loads svelte-docinfo, which only
- * `gitops_sync` needs.
+ * from `local_repo.ts` because importing gro's analysis loads svelte-docinfo, which
+ * only `gitops_sync` needs.
  *
  * @module
  */
@@ -19,20 +19,17 @@ import {
 	type LocalRepoPath
 } from './local_repo.ts';
 
-/**
- * A `LocalRepo` with its library metadata, which carries an npm repo's modules.
- * A `cargo` repo never has modules.
- */
+/** A `LocalRepo` with its library metadata. A `cargo` repo's has no modules. */
 export interface LocalRepoWithLibrary extends LocalRepo {
 	library_json: LibraryJson;
 }
 
 /**
- * Loads a resolved repo (`local_repo_load`) with its library metadata. An npm repo's
- * comes from gro's `library_load_from_repo`, the svelte-docinfo analysis, cached at
- * `.gro/library.json` in the repo at a clean commit.
+ * Loads a resolved repo (`local_repo_load`) with its library metadata. An npm repo's comes
+ * from gro's svelte-docinfo analysis (`library_load_from_repo`), which caches it at
+ * `.gro/library.json` in the repo when the repo is at a clean commit.
  *
- * @throws {TaskError} if the `package.json` or the analysis fails, or the `package.json` has no `repository` URL, which the dashboard links to
+ * @throws {TaskError} if `local_repo_load` or the analysis fails, or an npm repo's `package.json` has no `repository` URL, which the dashboard links to
  */
 export const local_repo_load_with_library = async (
 	deps: LibraryLoadDeps,

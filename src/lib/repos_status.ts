@@ -1,36 +1,26 @@
 /**
- * Schemas for the `repos status --json` document, the report the Rust
- * `repos` tool (`crates/fuz_repos`) prints, and the error document it prints
- * in place of the report on a fatal error.
+ * Schemas for what the Rust `repos` tool (`crates/fuz_repos`) prints under
+ * `repos status --json`: the report, and the error document that replaces it on a fatal
+ * error.
  *
- * The schemas mirror the Rust types by hand, each named as its Rust type
- * prefixed `Repos` (`EntryStatus` is `ReposEntryStatus`), with fields as
- * serde writes them: snake_case, a tagged enum as an object whose `kind`
- * names its variant, an `Option` as `null` (never omitted), counts as
- * integers, and times as unix seconds. A flattened enum's `kind`
- * and payload sit beside its struct's own fields, so those structs are
- * unions here (`ReposUnregisteredClone`, `ReposStatusErrorBody`) — or, for
- * an enum with no payloads, an object whose `kind` is an enum
- * (`ReposProbeError`). Where a
- * Rust enum holds variants the status document never carries, the mirror
- * leaves them out: `ReposFetchFailure` has no push rejection, and
- * `ReposStatusErrorBody` holds only the errors `repos status --json` can
- * print.
+ * They mirror the Rust types by hand, each named as its Rust type prefixed `Repos` unless
+ * its comment names another. Fields are as serde writes them:
  *
- * Every object is strict and every union closed, so a field or variant the
- * mirror doesn't know fails the parse. The Rust side bumps `version` on any
- * change to the document's shape; a consumer checks it first, and on a
- * mismatch reports both versions and how to install the binary this repo
- * builds (`cargo install --path crates/fuz_repos --locked`) rather than a
- * parse error.
+ * - a tagged enum is an object whose `kind` names its variant
+ * - an `Option` is `null`, never omitted
+ * - a flattened enum's `kind` and payload sit beside its struct's own fields, so the struct
+ *   is a union here, or an object whose `kind` is an enum when no variant has a payload
+ *   (`ReposProbeError`)
+ * - a variant that a status document never carries is left out
  *
- * Drift is caught by the golden fixtures: a Rust test writes every status
- * document shape to `src/test/fixtures/repos_status/`, covering every
- * variant the status report and its error document can hold, and a TS test
- * parses each with these schemas. The field semantics live in the Rust
- * rustdoc and the JSON contract in `docs/repos.md`. The `repos sync --json`
- * and `repos push --json` documents have no TS consumer and aren't
- * mirrored here.
+ * Every object is strict and every union closed, so a field or variant the mirror doesn't
+ * know fails the parse. The Rust side bumps `version` on any change to the document's
+ * shape, so check it before parsing, as `parse_repos_status_output` does.
+ *
+ * Golden fixtures catch drift: a Rust test writes status documents covering every variant
+ * to `src/test/fixtures/repos_status/`, and a TS test parses each with these schemas. What
+ * the fields mean is in the rustdoc, and the JSON contract is in `docs/repos.md`. The
+ * `repos sync --json` and `repos push --json` documents aren't mirrored.
  *
  * @module
  */
@@ -44,7 +34,7 @@ import { meta } from '@fuzdev/fuz_schema/meta.ts';
  */
 export const REPOS_STATUS_FORMAT_VERSION = 21;
 
-// u32 and u64 on the Rust side
+/** A `u32` or `u64` on the Rust side. */
 const Count = s.pipe(s.number, s.safe_integer, s.min_value(0));
 const UnixSeconds = meta(Count, { description: 'a time in unix seconds' });
 
@@ -236,10 +226,7 @@ export const ReposLayout = s.object({
 });
 export type ReposLayout = s.Infer<typeof ReposLayout>;
 
-/**
- * A checkout's HEAD: a probed checkout's, an unprobed worktree's, or an
- * unlisted git dir's — the last two `null` when it can't be read.
- */
+/** What a checkout's HEAD points at. */
 export const ReposHead = s.tagged_union('kind', [
 	s.object({ kind: s.literal('branch'), name: s.string }),
 	s.object({ kind: s.literal('detached'), commit: s.string })
@@ -267,7 +254,7 @@ export const ReposInProgressOp = s.literals([
 ]);
 export type ReposInProgressOp = s.Infer<typeof ReposInProgressOp>;
 
-/** One checkout of a repo: its primary, or a linked worktree probed. */
+/** One probed checkout of a repo: its primary, or another worktree. */
 export const ReposCheckout = s.object({
 	path: s.string,
 	primary: s.boolean,
@@ -473,7 +460,10 @@ export const ReposProbeError = s.object({
 });
 export type ReposProbeError = s.Infer<typeof ReposProbeError>;
 
-/** Why sync would stop on an entry and leave it to a person. */
+/**
+ * Something in an entry that sync leaves to a person. Only some kinds stop sync on the whole
+ * entry.
+ */
 export const ReposNeedsHuman = s.tagged_union('kind', [
 	s.object({ kind: s.literal('not_a_repo'), detail: s.string }),
 	s.object({
@@ -526,7 +516,10 @@ export const ReposNeedsHuman = s.tagged_union('kind', [
 ]);
 export type ReposNeedsHuman = s.Infer<typeof ReposNeedsHuman>;
 
-/** One registry entry's state. */
+/**
+ * One registry entry's state. The primary checkout is first in `checkouts`, and `at_rest` is
+ * `null` exactly when `checkouts` is empty.
+ */
 export const ReposEntryStatus = s.object({
 	key: s.string,
 	kind: ReposEntryKind,
@@ -569,7 +562,7 @@ export const ReposRepairBlock = s.tagged_union('kind', [
 ]);
 export type ReposRepairBlock = s.Infer<typeof ReposRepairBlock>;
 
-// `UnregisteredClone`'s own fields, beside its flattened `UnregisteredKind`
+/** The own fields of `UnregisteredClone`, beside its flattened `UnregisteredKind`. */
 const unregistered_clone_fields = {
 	dir: s.string,
 	origin: s.nullable(s.string),
@@ -577,8 +570,8 @@ const unregistered_clone_fields = {
 };
 
 /**
- * A child of the workspace root holding a `.git` that no registry entry
- * claims, its `kind` flattened beside its own fields.
+ * A child of the workspace root that no registry entry claims and that holds a `.git`, or is
+ * the temp dir of an unfinished clone.
  */
 export const ReposUnregisteredClone = s.tagged_union('kind', [
 	s.object({ ...unregistered_clone_fields, kind: s.literal('clone') }),
@@ -607,7 +600,10 @@ export type ReposUnregisteredClone = s.Infer<typeof ReposUnregisteredClone>;
 
 // --- the documents ---
 
-/** The `repos status --json` report. */
+/**
+ * The `repos status --json` report. `fetched` says the run was asked to fetch, not that every
+ * fetch succeeded: each entry's `fetch_error` says how its own went.
+ */
 export const ReposStatusReport = s.object({
 	version: s.literal(REPOS_STATUS_FORMAT_VERSION),
 	workspace: s.string,
@@ -621,16 +617,16 @@ export const ReposStatusReport = s.object({
 });
 export type ReposStatusReport = s.Infer<typeof ReposStatusReport>;
 
-// `ErrorBody`'s own fields, beside its flattened `ErrorKind`
+/** The own fields of `ErrorBody`, beside its flattened `ErrorKind`. */
 const error_body_fields = {
 	message: s.string,
 	hint: s.nullable(s.string)
 };
 
 /**
- * A fatal error as `repos status --json` prints it, its `kind` flattened
- * beside `message` and `hint`. Only the kinds `status` can print: the rest
- * of Rust's `ErrorKind` are `repos push`'s, or precede knowing `--json`.
+ * A fatal error as `repos status --json` prints it, Rust's `ErrorBody`. It holds only the
+ * kinds `status` can print: the rest of Rust's `ErrorKind` are `repos push`'s, or precede
+ * knowing `--json`.
  */
 export const ReposStatusErrorBody = s.tagged_union('kind', [
 	s.object({ ...error_body_fields, kind: s.literal('references_with_targets') }),
@@ -662,7 +658,10 @@ export const ReposStatusErrorBody = s.tagged_union('kind', [
 ]);
 export type ReposStatusErrorBody = s.Infer<typeof ReposStatusErrorBody>;
 
-/** The document `repos status --json` prints on a fatal error, in place of the report. */
+/**
+ * The document `repos status --json` prints on a fatal error, in place of the report: Rust's
+ * `ErrorReport`.
+ */
 export const ReposStatusErrorReport = s.object({
 	version: s.literal(REPOS_STATUS_FORMAT_VERSION),
 	error: ReposStatusErrorBody
@@ -670,10 +669,9 @@ export const ReposStatusErrorReport = s.object({
 export type ReposStatusErrorReport = s.Infer<typeof ReposStatusErrorReport>;
 
 /**
- * Either document `repos status --json` prints. No tag is needed: `error`
- * is the error document's alone, and each side's strictness refuses the
- * other's fields. A consumer wanting a sharper parse error branches on
- * `error` first and parses with that side's schema.
+ * Either document `repos status --json` prints. Only the error document has `error`, so
+ * branching on it and parsing with that side's schema gives sharper issues than this union.
+ * It has no Rust type.
  */
 export const ReposStatusDocument = s.union([ReposStatusReport, ReposStatusErrorReport]);
 export type ReposStatusDocument = s.Infer<typeof ReposStatusDocument>;

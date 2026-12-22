@@ -38,7 +38,6 @@ import { update_package_json } from './dependency_updater.ts';
 import { to_updated_range } from './version_utils.ts';
 import { GITOPS_CONCURRENCY_DEFAULT, GITOPS_NPM_WAIT_TIMEOUT_DEFAULT } from './gitops_constants.ts';
 
-/** The args of the task made by `create_gitops_release_task`. */
 export const GitopsReleaseTaskArgs = s.object({
 	registry: s.optional(
 		meta(s.string, {
@@ -74,9 +73,7 @@ export const GitopsReleaseTaskArgs = s.object({
 });
 export type GitopsReleaseTaskArgs = s.Infer<typeof GitopsReleaseTaskArgs>;
 
-/**
- * What the task made by `create_gitops_release_task` takes from the project's task file.
- */
+/** What the task made by `create_gitops_release_task` takes from the project's task file. */
 export interface GitopsReleaseTaskDeps extends GitopsTaskDeps {
 	/**
 	 * Commits the rewrites as the user. Their commit hooks, signing, and clean filters read no
@@ -85,22 +82,24 @@ export interface GitopsReleaseTaskDeps extends GitopsTaskDeps {
 	git: SpawnProgram;
 	/**
 	 * Asks the registry what's published and updates lockfiles. `~/.npmrc` interpolates whatever
-	 * `${VAR}` the user wrote, and an unset one is a config error, so pass the whole environment.
+	 * `${VAR}` the user wrote, and npm leaves an unset one as written with no error, so pass the
+	 * whole environment.
 	 */
 	npm: SpawnProgram;
 }
 
 /**
- * Makes the task that runs one step of a release, derived from observed state each time:
- * it fetches the repos, asks the registry which current versions are out, plans
- * the rest (`generate_publishing_plan`), rewrites the ranges of dependents
- * whose dependencies are released, each committed with its lockfile (with
- * `--wetrun`), and names the wave to
- * publish now. Publishing stays yours — `gro publish` in each repo it names,
- * inside one 2FA window — and running it again picks up from there.
+ * Makes the task that runs one step of a release, derived from observed state each time. It
+ * fetches the repos, asks the registry which current versions are out, and plans the rest
+ * (`generate_publishing_plan`). With `--wetrun` it rewrites the ranges of dependents whose
+ * dependencies are released, and commits each with its lockfile. Then it names the wave to
+ * publish now.
+ *
+ * Publishing stays yours: run `gro publish` in each repo it names, inside one 2FA window.
+ * Running the task again picks up from there.
  *
  * Its `repos` fetches, running git against the remotes with the user's ssh agent and
- * credential helpers, so pass that the whole environment too.
+ * credential helpers, so pass that program the whole environment too.
  *
  * @param get_deps - opens the task's handles, called when it runs, so its help needs none
  */
@@ -154,9 +153,9 @@ export interface GitopsReleaseResult {
 }
 
 /**
- * Runs one release step (see `create_gitops_release_task`).
+ * The body of `create_gitops_release_task`: runs one release step.
  *
- * @throws {TaskError} if the registry can't be read, the plan has errors, or a rewrite fails (after the others ran)
+ * @throws {TaskError} if the repos can't be loaded, the registry can't be read, the plan has errors, or a rewrite fails (after the others ran)
  * @nodocs
  */
 export const run_gitops_release = async (

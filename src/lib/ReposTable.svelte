@@ -11,6 +11,11 @@
 		deps = ['@fuzdev/fuz_ui', '@fuzdev/gro']
 	}: {
 		repos: Array<Repo>;
+		/**
+		 * Package names to add a column for, showing the version each repo's `dependencies` or
+		 * `devDependencies` names, without a leading `^` or `>=`. A peer dependency alone shows
+		 * nothing.
+		 */
 		deps?: Array<string>;
 	} = $props();
 
@@ -18,7 +23,7 @@
 
 	// TODO gray out the latest of each version for deps, but only if the max is knowable via a local dep, don't assume for externals
 
-	// TODO hacky, handle regular deps too
+	// TODO hacky
 	const lookup_dep_version = (repo: Repo, dep: string): string | undefined => {
 		for (const key in repo.package_json.dependencies) {
 			if (key === dep) {

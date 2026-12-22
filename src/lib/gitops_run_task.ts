@@ -18,7 +18,6 @@ import type { ReposOperations } from './operations.ts';
 import { create_repos_operations } from './operations_defaults.ts';
 import { output_is_machine, route_human_output } from './output_helpers.ts';
 
-/** The args of the task made by `create_gitops_run_task`. */
 export const GitopsRunTaskArgs = s.object({
 	// Positional rest args (gro convention) so
 	// `gro task src/tasks/gitops_run.task.ts "npm test"` works; joined with spaces
@@ -52,8 +51,8 @@ export const GitopsRunTaskArgs = s.object({
 export type GitopsRunTaskArgs = s.Infer<typeof GitopsRunTaskArgs>;
 
 /**
- * How a command run in one repo ended: it exited with a code, a signal killed
- * it, or it hit an error: it never started, or passed the output limit.
+ * How a command run in one repo ended. `error` is one that never started, or that passed the
+ * output limit and was killed.
  *
  * @nodocs
  */
@@ -84,9 +83,9 @@ export interface GitopsRunResult {
 	repo_name: string;
 	repo_dir: string;
 	status: 'success' | 'failure';
-	/** The command's exit code; `null` when a signal killed it or it never started. */
+	/** The command's exit code, `null` when it never started or was killed. */
 	exit_code: number | null;
-	/** The signal that killed the command, else `null`. */
+	/** The signal that killed the command, else `null`. A kill at the output limit is an `error` instead. */
 	signal: string | null;
 	stdout: string;
 	stderr: string;
@@ -106,7 +105,6 @@ export interface GitopsRunResult {
  * @nodocs
  */
 export interface GitopsRunDeps {
-	/** The project's gitops config. */
 	config: GitopsConfig;
 	/** Runs `repos status` to resolve the config's repos. */
 	repos_ops: ReposOperations;
@@ -116,7 +114,10 @@ export interface GitopsRunDeps {
 	fs_paths: Pick<FsPaths, 'open_path'>;
 }
 
-/** The most bytes kept of each of a command's stdout and stderr. */
+/**
+ * The most bytes kept of each of a command's stdout and stderr. `gitops_run_in_shell` spells
+ * the figure out in its error message, so change both.
+ */
 const GITOPS_RUN_MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
 
 const to_byte_length = (text: string): number => new TextEncoder().encode(text).length;
@@ -125,10 +126,6 @@ const to_byte_length = (text: string): number => new TextEncoder().encode(text).
  * Runs `command` through `sh`, so pipes, redirects, and globs work. The command is the user's,
  * so `sh` should carry their whole environment, and it stays in the terminal's session.
  *
- * @param sh - the shell program
- * @param command - the shell command
- * @param cwd - the directory to run it in
- * @returns how it ended, and its output
  * @throws `SpawnError` - if the shell can't start
  * @nodocs
  */
@@ -182,18 +179,15 @@ const create_run_command =
 		}
 	};
 
-/**
- * What the task made by `create_gitops_run_task` takes from the project's task file.
- */
+/** What the task made by `create_gitops_run_task` takes from the project's task file. */
 export interface GitopsRunTaskDeps extends GitopsTaskDeps {
-	/**
-	 * The shell that runs the command, which is the user's own, so pass the whole environment.
-	 */
+	/** The shell that runs the command, which is the user's own, so pass the whole environment. */
 	sh: SpawnProgram;
 }
 
 /**
- * Makes the task that runs a shell command in each configured repo.
+ * Makes the task that runs a shell command in each configured repo. The task fails when the
+ * command fails in any repo, after reporting them all.
  *
  * @param get_deps - opens the task's handles, called when it runs, so its help needs none
  */
@@ -214,11 +208,9 @@ export const create_gitops_run_task = (
 });
 
 /**
- * The body of `create_gitops_run_task`: resolves the config's repos
- * through `repos status`, refusing a missing one, runs the command in each,
- * `concurrency` at a time, and reports every result. Under `--format json`
- * without `--outfile`, the log goes to stderr and stdout carries the JSON
- * alone (`route_human_output`).
+ * The body of `create_gitops_run_task`: resolves the config's repos through `repos status`,
+ * refusing a missing one, runs the command in each, `concurrency` at a time, and reports every
+ * result.
  *
  * @throws {TaskError} when no command is given, resolving the repos fails, or the command fails in any repo (after reporting)
  * @nodocs

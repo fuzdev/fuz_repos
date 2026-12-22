@@ -15,22 +15,19 @@ import { read_path_if_exists } from './fs_path_helpers.ts';
 import { to_repos_command } from './repos_status_load.ts';
 
 /**
- * A local repo loaded from its `package.json`, with extracted dependency data.
- * Its name is `package_json.name`, and its URL the registry's, `entry.url`.
- * `LocalRepoWithLibrary` adds the library metadata the dashboard renders.
+ * A configured repo with its package data. Its name is `package_json.name`, and its URL is
+ * the registry's, `entry.url`.
  */
 export interface LocalRepo {
 	/**
-	 * Which packaging ecosystem the repo belongs to. `npm` repos (with a
-	 * `package.json`) take part in the changeset publishing cascade; `cargo` repos
-	 * (a Rust `Cargo.toml`, no `package.json`) are dashboard-only — fetched and
-	 * rendered like any repo but excluded from publishing/analysis. See
-	 * `repo_is_npm`.
+	 * Which packaging ecosystem the repo belongs to. An `npm` repo takes part in publishing
+	 * and dependency analysis. A `cargo` repo is only rendered on the dashboard: it has a
+	 * `Cargo.toml`, and either no `package.json` or a private one with no `version`.
 	 */
 	kind: 'npm' | 'cargo';
 	/**
-	 * The repo's full `package.json` (with `dependencies`/`devDependencies`), or for a
-	 * `cargo` repo one made from its registry entry and `Cargo.toml`.
+	 * The repo's full `package.json`, or for a `cargo` repo one made from its registry entry
+	 * and `Cargo.toml`.
 	 */
 	package_json: PackageJson;
 	repo_dir: string;
@@ -45,11 +42,11 @@ export interface LocalRepo {
 }
 
 /**
- * A configured repo resolved through `repos status`: present on disk, before
- * its `package.json` is loaded. See `local_repos_resolve`.
+ * A configured repo that `local_repos_resolve` found on disk, before its `package.json` is
+ * loaded.
  */
 export interface LocalRepoPath {
-	/** The repo's registry key (for display/logging before its `package.json` is loaded). */
+	/** The repo's registry key. */
 	repo_name: string;
 	/** The workspace root joined with the entry's `dir`. */
 	repo_dir: string;
@@ -60,16 +57,13 @@ export interface LocalRepoPath {
 }
 
 /**
- * Resolves a gitops config's registry keys against a `repos status` report,
- * in config order. Every key must name an owned repo that's present and was
- * probed; each that doesn't is a problem, and any problem fails the whole
- * resolve, naming them all.
+ * Resolves a gitops config's registry keys against a `repos status` report, in config order.
+ * Every key must name an owned repo that's present and was probed. If any doesn't, the whole
+ * resolve fails, with a line for each in `problems` and all of them in `message`.
  *
- * @param options.keys - the config's registry keys, in config order
- * @param options.report - `repos status <keys…> --json`'s report
- * @param options.host - the package whose generated data the run writes; when public, a private repo is a problem (`gitops_config_leaked_private_repos`)
- * @param options.registry - the `--registry` the report was made with, repeated in the hints
- * @returns the repos in config order, or a message listing every problem
+ * @param options.host - the package whose generated data the run writes; when it's public, a
+ * private repo is a problem (`gitops_config_leaked_private_repos`)
+ * @param options.registry - the `--registry` the report was made with, repeated in the fixes
  */
 export const local_repos_resolve = (options: {
 	keys: ReadonlyArray<string>;
@@ -131,15 +125,14 @@ export const local_repos_resolve = (options: {
 };
 
 /**
- * Loads a resolved repo from its `package.json` as its working tree sits (the tasks
- * read where each repo sits from `repos status`, and `repos sync` moves them).
- * Moves no ref, analyzes nothing, and writes nothing.
+ * Loads a resolved repo from its `package.json` as its working tree sits. It writes nothing
+ * and runs no module analysis, which `local_repo_load_with_library` adds.
  *
- * A repo with a Rust `Cargo.toml` and no `package.json`, or only a private,
- * versionless one (a development root), loads as a dashboard-only `cargo`
- * repo instead.
+ * A repo with a `Cargo.toml` loads as a `cargo` repo when it has no `package.json`, or a private
+ * one with no `version` (a development root).
  *
- * @throws {TaskError} if the `package.json` is missing or invalid
+ * @throws {TaskError} if the repo has neither manifest, one can't be read, or an npm repo's
+ * `package.json` is invalid or has no `name` or `version`
  */
 export const local_repo_load = async (
 	fs_paths: Pick<FsPaths, 'open_path'>,
@@ -182,9 +175,7 @@ export const local_repo_load = async (
 	return local_repo;
 };
 
-/**
- * The error for a repo whose `package.json` or library can't be loaded, naming the repo.
- */
+/** The error for a repo whose `package.json` or library can't be loaded, naming the repo. */
 export const to_local_repo_load_error = (local_repo_path: LocalRepoPath, err: unknown): TaskError =>
 	new TaskError(
 		`Failed to load library metadata for repo "${local_repo_path.repo_name}" in ${local_repo_path.repo_dir}: ${format_error_detail(err)}`
@@ -220,20 +211,13 @@ const parse_npm_manifest = (manifest: string | null, path: string): PackageJson 
 	return package_json;
 };
 
-/**
- * Whether a repo is an npm package and so participates in publishing and
- * dependency analysis. Non-npm repos (e.g. Rust `cargo` repos) are still
- * rendered on the dashboard, but excluded from the changeset cascade.
- */
+/** Whether a repo takes part in publishing and dependency analysis (`LocalRepo.kind`). */
 export const repo_is_npm = (repo: LocalRepo): boolean => repo.kind === 'npm';
 
 /**
- * Makes a non-npm Rust repo's dashboard-only `LocalRepo`. It has no npm
- * package and no npm dependency graph, so its `package_json` is made from its
- * registry key and URL plus the root `Cargo.toml`'s best-effort version and
- * description, which is what the dashboard renders. Marked `private` so it
- * never reads as an npm publish target, and tagged `cargo` so the publishing and
- * analysis paths skip it (see `repo_is_npm`).
+ * Makes a `cargo` repo's `LocalRepo`, with a `package_json` for the dashboard to render: its
+ * name and URL are the registry's, and its version and description the root `Cargo.toml`'s
+ * when it has them. It's `private`, so it never reads as an npm publish target.
  */
 const to_cargo_local_repo = (local_repo_path: LocalRepoPath, cargo_toml: string): LocalRepo => {
 	const { entry, repo_dir, repo_name, repo_url } = local_repo_path;
@@ -254,11 +238,10 @@ const to_cargo_local_repo = (local_repo_path: LocalRepoPath, cargo_toml: string)
 };
 
 /**
- * Loads each resolved repo with `load`, at most `GITOPS_CONCURRENCY_DEFAULT` at once.
+ * Loads each resolved repo, at most `GITOPS_CONCURRENCY_DEFAULT` at once, and returns them in
+ * the order given.
  *
- * @param local_repo_paths - the repos to load
  * @param load - loads one repo: `local_repo_load`, or a loader that adds to what it reads
- * @returns the loaded repos, in the order given
  * @throws {TaskError} naming every repo that failed to load
  */
 export const local_repos_load = async <T extends LocalRepo>(

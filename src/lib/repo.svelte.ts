@@ -8,11 +8,11 @@ import { Library } from '@fuzdev/fuz_ui/library.svelte.ts';
 import { GithubCheckRunsItem, type GithubPullRequest } from './github.ts';
 
 /**
- * Serialized repo data as stored in `repos.ts` (JSON).
+ * One repo's serialized data, as `gitops_sync` writes it to `repos.json`.
  *
- * `package_json` is the repo's full `package.json`, carried alongside
- * `library_json` because fuz_repos reads `dependencies`/`devDependencies` for the
- * publishing cascade — fields the curated `LibraryJson.pkg_json` omits.
+ * `package_json` is the repo's full `package.json`, carried beside `library_json` because the
+ * dashboard reads `dependencies` and `devDependencies`, which the curated
+ * `LibraryJson.pkg_json` omits.
  */
 export interface RepoJson {
 	library_json: LibraryJson;
@@ -22,15 +22,15 @@ export interface RepoJson {
 	 * fetched for. `Repo.branch` reads `main` when it's absent.
 	 */
 	branch?: string;
+	/** `null` when the registry declares no CI, the branch has no check runs, or the fetch failed. */
 	check_runs: GithubCheckRunsItem | null;
+	/** `null` when the fetch failed. */
 	pull_requests: Array<GithubPullRequest> | null;
 }
 
 /**
- * Runtime repo with `Library` composition for package metadata.
- *
- * Wraps a `Library` instance and adds GitHub-specific data (CI status, PRs).
- * Convenience getters delegate to `this.library.*` for common properties.
+ * A repo on the dashboard: its `Library`, with its full `package.json` and GitHub data. The
+ * getters delegate to `library`.
  */
 export class Repo {
 	readonly library: Library;
@@ -41,7 +41,6 @@ export class Repo {
 	check_runs: GithubCheckRunsItem | null;
 	pull_requests: Array<GithubPullRequest> | null;
 
-	// Convenience getters delegating to library
 	get name(): string {
 		return this.library.name;
 	}
@@ -66,7 +65,7 @@ export class Repo {
 	get changelog_url(): Url | null {
 		return this.library.changelog_url;
 	}
-	/** Curated package identity, delegating to `library`. Distinct from the full `package_json`. */
+	/** The curated package identity, unlike the full `package_json`. */
 	get pkg_json(): PkgJson {
 		return this.library.pkg_json;
 	}
@@ -90,6 +89,12 @@ export interface Repos {
 
 export const repos_context = create_context<Repos>();
 
+/**
+ * Pairs the repos with the site's own, the one whose `homepage_url` is exactly
+ * `homepage_url`.
+ *
+ * @throws {Error} if no repo has it
+ */
 export const repos_parse = (repos: Array<Repo>, homepage_url: string): Repos => {
 	// We expect to find this because it's sourced from the local package.json
 	const repo = repos.find((d) => d.homepage_url === homepage_url);

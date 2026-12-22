@@ -4,7 +4,8 @@ import type { Result } from '@fuzdev/fuz_util/result.ts';
 import * as s from '@fuzdev/fuz_schema/schema.ts';
 
 /**
- * Minimal interface for GitHub API calls, satisfied structurally by fuz_ui's `Library`.
+ * The repo a GitHub call reads, both names as in its GitHub URL. The calls throw when
+ * `owner_name` is `null`, as it is for a repo that isn't on GitHub.
  */
 export interface GithubRepoInfo {
 	owner_name: string | null;
@@ -31,6 +32,12 @@ export const GithubPullRequests = s.array(GithubPullRequest);
 export type GithubPullRequests = s.Infer<typeof GithubPullRequests>;
 
 /**
+ * Fetches a repo's pull requests, or `null` when the response has an error status other than
+ * 401 or 429. It sends no `state` or `per_page`, so GitHub's defaults decide which come back,
+ * and it reads one response, following no later page.
+ *
+ * @throws {Error} on a 401 (check `SECRET_GITHUB_API_TOKEN`) or 429 response, a network failure, or
+ * a response of an unexpected shape
  * @see https://docs.github.com/en/rest/pulls/pulls?apiVersion=2022-11-28#list-pull-requests
  */
 export const fetch_github_pull_requests = async (
@@ -68,7 +75,8 @@ export const fetch_github_pull_requests = async (
 };
 
 /**
- * @see https://docs.github.com/en/rest/checks/runs?apiVersion=2022-11-28#list-check-runs-for-a-git-reference
+ * @see
+ * https://docs.github.com/en/rest/checks/runs?apiVersion=2022-11-28#list-check-runs-for-a-git-reference
  */
 export const GithubCheckRunsItem = s.strip_object({
 	status: s.literals(['queued', 'in_progress', 'completed']),
@@ -92,14 +100,20 @@ export const GithubCheckRuns = s.strip_object({
 export type GithubCheckRuns = s.Infer<typeof GithubCheckRuns>;
 
 /**
- * Fetches the check runs on `ref` and reduces them to one overall status and
- * conclusion.
+ * Fetches the check runs on `ref` and reduces them to one overall status and conclusion. The
+ * value is `null` when the ref has none, as in a repo without CI. A response with an error
+ * status other than 401 or 429 is a failed `Result`.
  *
- * @param repo_info - the repo's GitHub owner and name
- * @param options - the cache, logger, token, API version, ref (`main` by default), and `fetch`
- * @returns the reduced check runs, `null` for a ref with none (a repo without CI, or a commit CI skipped), or a failure when the request or its parse failed
- * @throws {Error} on a 401 response (check `SECRET_GITHUB_API_TOKEN`) or a repo without an owner
- * @see https://docs.github.com/en/rest/checks/runs?apiVersion=2022-11-28#list-check-runs-for-a-git-reference
+ * The status is the first that isn't `completed`, else `completed`. The conclusion is the first
+ * that isn't `success` or `null`, else the last run's, so a `skipped` run listed before a failed
+ * one hides the failure. It sends no `per_page` and reads one response, so runs GitHub leaves to
+ * a later page aren't counted.
+ *
+ * @param options.ref - the git ref to read, `main` by default
+ * @throws {Error} on a 401 (check `SECRET_GITHUB_API_TOKEN`) or 429 response, a network failure, or
+ * a response of an unexpected shape
+ * @see
+ * https://docs.github.com/en/rest/checks/runs?apiVersion=2022-11-28#list-check-runs-for-a-git-reference
  */
 export const fetch_github_check_runs = async (
 	repo_info: GithubRepoInfo,

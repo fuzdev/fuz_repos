@@ -1,13 +1,7 @@
 /**
- * Reads fleet git state from the Rust `repos` binary: runs
- * `repos status <keys…> --json` through the injected `ReposOperations` and
- * parses what it printed with the `repos_status.ts` mirror.
- *
- * Parsing is pure (`parse_repos_status_output`): the format version is read
- * first, so a binary and npm package out of step fail with both versions and
- * the install command rather than a schema error; then the document is parsed
- * strictly as a report or, when it carries `error`, as an error document,
- * whose kind maps to a message saying what to change.
+ * Reads fleet git state from the Rust `repos` binary: runs `repos status <keys…> --json`
+ * through the injected `ReposOperations`, and parses what it printed with the schemas of
+ * `repos_status.ts`. A failure is a message for the user.
  *
  * @module
  */
@@ -30,11 +24,9 @@ import type { ReposCommandOutput, ReposOperations } from './operations.ts';
 export const REPOS_INSTALL_COMMAND = 'cargo install --path crates/fuz_repos --locked';
 
 /**
- * The `repos` invocation a suggested fix names: `repos`, or `repos --registry
- * <path>` when the run passed one, the path POSIX-shell-quoted when it needs it.
- *
- * @param registry - the run's `--registry`, if any
- * @returns the command prefix, ready for a subcommand
+ * The `repos` invocation a suggested fix names, ready for a subcommand: `repos` alone, or
+ * `repos --registry <path>` when the run passed one, the path quoted for a POSIX shell when
+ * it needs it.
  */
 export const to_repos_command = (registry: string | undefined): string =>
 	registry === undefined ? 'repos' : `repos --registry ${shell_quote(registry)}`;
@@ -42,21 +34,20 @@ export const to_repos_command = (registry: string | undefined): string =>
 const shell_quote = (arg: string): string =>
 	/^[\w@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replaceAll("'", `'\\''`)}'`;
 
-/**
- * Why `repos status` gave no report: a message saying what to change, and the
- * error document when `repos` printed one.
- */
+/** Why `repos status` gave no report. */
 export interface ReposStatusLoadFailure {
+	/** What went wrong, and what to change when that's known. */
 	message: string;
+	/** The error document `repos` printed, when it printed one that parses. */
 	error?: ReposStatusErrorBody;
 }
 
 /**
- * Parses what `repos status --json` printed into its report, or a message
- * saying what went wrong and what to change.
+ * Parses what `repos status --json` printed into its report.
  *
- * @param output - the command's stdout, stderr, and exit code
- * @returns the report, or a message naming the error document's kind and hint, a format version mismatch, or output that isn't a status document; an error document rides along as `error`
+ * The format version is checked before the schema, so a binary and npm package out of
+ * step fail with both versions and the install command, not schema issues. A document with
+ * `error` is `repos`'s own failure, so it fails here too, with its kind's message.
  */
 export const parse_repos_status_output = (
 	output: ReposCommandOutput
@@ -119,7 +110,7 @@ export const parse_repos_status_output = (
 	return { ok: true, report: parsed.value };
 };
 
-// one issue a line, indented under the message
+/** One issue to a line, indented under the message. */
 const format_issues = (issues: Array<SchemaIssue>): string =>
 	issues.map((issue) => `  ${format_issue(issue)}`).join('\n');
 
@@ -144,13 +135,11 @@ const format_repos_status_error = (error: ReposStatusErrorBody): string => {
 };
 
 /**
- * Runs `repos status <keys…> --json` and parses its report.
+ * Runs `repos status <keys…> --json` and parses its report (`parse_repos_status_output`).
  *
- * @param options.keys - the registry keys to report on; must not be empty, since no targets means every entry
- * @param options.registry - a `repos.toml` to use instead of the one found walking up from the cwd
- * @param options.fetch - fetch each entry from origin first (`--fetch`), which writes remote-tracking refs and nothing else
- * @param options.repos_ops - the `repos` runner
- * @returns the report, or a message saying what went wrong and what to change
+ * @param options.keys - an empty list fails, since `repos` would report every entry
+ * @param options.registry - a `repos.toml` to use instead of the one `repos` finds from the cwd
+ * @param options.fetch - fetch from origin first, which updates remote-tracking refs and moves no branch
  */
 export const load_repos_status = async (options: {
 	keys: Array<string>;

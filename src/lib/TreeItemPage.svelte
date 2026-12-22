@@ -12,8 +12,10 @@
 		repos,
 		slug
 	}: {
+		/** The site's own repo, for the title and breadcrumb, not the one `slug` names. */
 		repo: Repo;
 		repos: Array<Repo>;
+		/** The `repo_name` of the repo to show. One that isn't in `repos` shows an error above them all. */
 		slug: string;
 	} = $props();
 

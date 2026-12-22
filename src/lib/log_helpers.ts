@@ -3,10 +3,7 @@ import { st } from '@fuzdev/fuz_util/print.ts';
 
 import type { DependencyAnalysis } from './dependency_graph.ts';
 
-/**
- * Formats wildcard dependencies as styled strings.
- * Returns array of lines for inclusion in output.
- */
+/** The wildcard dependencies as styled lines, led by a blank one. Empty when there are none. */
 export const format_wildcard_dependencies = (analysis: DependencyAnalysis): Array<string> => {
 	if (analysis.wildcard_deps.length === 0) return [];
 
@@ -21,10 +18,7 @@ export const format_wildcard_dependencies = (analysis: DependencyAnalysis): Arra
 	return lines;
 };
 
-/**
- * Formats dev circular dependencies as styled strings.
- * Returns array of lines for inclusion in output.
- */
+/** The dev dependency cycles as styled lines, led by a blank one. Empty when there are none. */
 export const format_dev_cycles = (analysis: DependencyAnalysis): Array<string> => {
 	if (analysis.dev_cycles.length === 0) return [];
 
@@ -42,10 +36,7 @@ export const format_dev_cycles = (analysis: DependencyAnalysis): Array<string> =
 	return lines;
 };
 
-/**
- * Formats production/peer circular dependencies as styled strings.
- * Returns array of lines for inclusion in output.
- */
+/** The production/peer dependency cycles as styled lines, led by a blank one. Empty when there are none. */
 export const format_production_cycles = (analysis: DependencyAnalysis): Array<string> => {
 	if (analysis.production_cycles.length === 0) return [];
 
@@ -63,10 +54,7 @@ export const format_production_cycles = (analysis: DependencyAnalysis): Array<st
 	return lines;
 };
 
-/**
- * Logs wildcard dependencies as warnings.
- * Wildcard dependencies require attention and should be reviewed.
- */
+/** Logs the wildcard dependencies as warnings, since each should be reviewed. */
 export const log_wildcard_dependencies = (
 	analysis: DependencyAnalysis,
 	log: Logger,
@@ -78,10 +66,7 @@ export const log_wildcard_dependencies = (
 	}
 };
 
-/**
- * Logs dev circular dependencies as info.
- * Dev cycles are normal and non-blocking, so they're informational, not warnings.
- */
+/** Logs the dev dependency cycles as info, since they're normal and block nothing. */
 export const log_dev_cycles = (analysis: DependencyAnalysis, log: Logger, indent = ''): void => {
 	const lines = format_dev_cycles(analysis);
 	for (const line of lines) {
@@ -89,10 +74,7 @@ export const log_dev_cycles = (analysis: DependencyAnalysis, log: Logger, indent
 	}
 };
 
-/**
- * Logs production/peer circular dependencies as errors.
- * Production cycles block publishing and must be resolved.
- */
+/** Logs the production/peer dependency cycles as errors, since they block publishing. */
 export const log_production_cycles = (
 	analysis: DependencyAnalysis,
 	log: Logger,
@@ -105,8 +87,10 @@ export const log_production_cycles = (
 };
 
 /**
- * Logs all dependency analysis results (wildcards, production cycles, dev cycles).
- * Convenience function that calls all three logging functions in order.
+ * Logs the wildcard dependencies, production/peer cycles, and dev cycles, in that order and
+ * each at its own level.
+ *
+ * @param indent - prefixed to every line
  */
 export const log_dependency_analysis = (
 	analysis: DependencyAnalysis,

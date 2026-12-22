@@ -1,19 +1,14 @@
 /**
- * Shared constants for gitops tasks and operations.
- *
- * Naming convention: GITOPS_{NAME}_DEFAULT for user-facing defaults.
+ * The gitops tasks' defaults, named `GITOPS_{NAME}_DEFAULT`.
  *
  * @module
  */
 
-/**
- * Default number of repos to process concurrently during parallel operations.
- */
+/** How many repos are processed at once by default. */
 export const GITOPS_CONCURRENCY_DEFAULT = 5;
 
 /**
- * Default timeout in milliseconds for `gitops_release --wait` to wait on registry
- * propagation (10 minutes). npm's CDN is eventually consistent, so a published
- * version can take minutes to show.
+ * How long `gitops_release --wait` waits by default for published versions to show on the
+ * registry, in milliseconds. npm's CDN is eventually consistent, so one can take minutes.
  */
 export const GITOPS_NPM_WAIT_TIMEOUT_DEFAULT = 600_000; // 10 minutes

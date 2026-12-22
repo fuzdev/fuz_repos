@@ -28,7 +28,6 @@ import { create_repos_operations } from './operations_defaults.ts';
 
 // TODO add flag to ignore or invalidate cache -- no-cache? clean?
 
-/** The args of the task made by `create_gitops_sync_task`. */
 export const GitopsSyncTaskArgs = s.object({
 	registry: s.optional(
 		meta(s.string, {
@@ -59,9 +58,7 @@ export const GitopsSyncTaskArgs = s.object({
 });
 export type GitopsSyncTaskArgs = s.Infer<typeof GitopsSyncTaskArgs>;
 
-/**
- * What the task made by `create_gitops_sync_task` takes from the project's task file.
- */
+/** What the task made by `create_gitops_sync_task` takes from the project's task file. */
 export interface GitopsSyncTaskDeps extends GitopsTaskDeps {
 	/**
 	 * Reads each repo's commit and status for the library analysis's cache, so the variables a
@@ -76,19 +73,21 @@ export interface GitopsSyncTaskDeps extends GitopsTaskDeps {
 }
 
 /**
- * Makes the task that generates the dashboard's site data (`repos.json` and `repos.ts`)
- * from each configured repo's working tree and its GitHub CI status and pull requests.
- * It never moves a repo: see `prepare_gitops_sync` for what it reads and
- * refuses. This is a task not a `.gen.` file because it makes network calls.
+ * Makes the task that generates the dashboard's site data (`repos.json` and `repos.ts`) from
+ * each configured repo's working tree and its GitHub CI status and pull requests, then runs
+ * `gen` when `repos.json` changed. It never moves a repo, and refuses one that isn't ready to
+ * generate from (`check_gen_readiness`). It also refuses one without the installed dependencies
+ * the library analysis reads.
  *
  * Its `repos` fetches, running git against the remotes with the user's ssh agent and
- * credential helpers, so pass that the whole environment.
+ * credential helpers, so pass that program the whole environment.
  *
  * @param get_deps - opens the task's handles, called when it runs, so its help needs none
  */
 export const create_gitops_sync_task = (
 	get_deps: () => GitopsSyncTaskDeps
 ): Task<GitopsSyncTaskArgs> => ({
+	// a task and not a `.gen.` file because it makes network calls
 	summary: 'generates UI data from repo metadata, reading each repo as it sits',
 	Args: GitopsSyncTaskArgs,
 	run: async (ctx) => {
@@ -192,18 +191,17 @@ export const create_gitops_sync_task = (
 });
 
 /**
- * Serializes the site data for `repos.json`. Only each repo's `library_json`
- * is compacted with svelte-docinfo's `compactReplacer`, the format its schema
- * reads back: the replacer drops every `false` and empty array, which outside
- * the library data would strip a pull request's `draft: false`, an empty
- * `pull_requests`, and `package.json` fields like `private: false`. The
- * library data round-trips on its own rather than in one replacer pass:
- * `pkg_json` shares its nested objects (`exports`, `repository`) with the full
- * `package_json`, so a replacer keyed on object identity would compact those
- * there too.
+ * Serializes the site data for `repos.json`, unformatted. Each repo's `library_json` is
+ * compacted with svelte-docinfo's `compactReplacer`, the format its schema reads back.
  *
- * @param repos_json - the repos' data, in order
- * @returns unformatted JSON
+ * Only `library_json` is compacted. The replacer drops `false` and empty arrays, which
+ * elsewhere would strip a pull request's `draft: false`, an empty `pull_requests`, and
+ * `package.json` fields like `private: false`.
+ *
+ * `library_json` round-trips on its own rather than in one replacer pass, because its
+ * `pkg_json` shares nested objects (`exports`, `repository`) with the full `package_json`. A
+ * replacer keyed on object identity would compact those there too.
+ *
  * @nodocs
  */
 export const serialize_repos_json = (repos_json: Array<RepoJson>): string =>
@@ -268,28 +266,19 @@ const create_gitops_sync_deps = ({
 /**
  * Everything `gitops_sync` does before it fetches from GitHub, in order:
  *
- * 1. resolves the config's repos from `repos status <keys…> --json` (local
- *    refs), refusing a private repo when the host package is public
- * 2. checks each repo is ready to generate from, refusing before any network:
- *    on its registry branch, clean, and idle, unless `allow_dirty`
- *    (`check_gen_readiness`), and, for an npm repo, with the dependencies the
- *    library analysis reads its external types from — `node_modules`, and
- *    `node_modules/$app/tsconfig.json` when its tsconfig extends
- *    `$app/tsconfig` (`allow_dirty` doesn't reach this: gro can cache the
- *    analysis at the repo's commit, so a degraded one can outlive the fix).
- *    With `check`, that report is the whole run: its warnings are logged, and
- *    it throws when a real run would refuse
+ * 1. resolves the config's repos from local refs (`resolve_gitops_repos`)
+ * 2. refuses, before any network, a repo that isn't ready to generate from
+ *    (`check_gen_readiness`), or that lacks the installed dependencies the library analysis
+ *    reads, which `allow_dirty` doesn't excuse
  * 3. reads `SECRET_GITHUB_API_TOKEN`
- * 4. fetches the repos from origin (`repos status <keys…> --fetch --json`,
- *    which writes remote-tracking refs and nothing else) and checks them
- *    again, warning on a followed branch not in sync with origin and a
- *    failed fetch
- * 5. loads each repo's library as it sits, with its modules — the dashboard
- *    renders them — which gro analyzes or reads from the repo's
- *    `.gro/library.json` at a clean commit
+ * 4. fetches the repos from origin, then resolves them and checks their readiness again
+ * 5. loads each repo as it sits, with its library
+ *
+ * With `check` it stops after step 2: it logs the warnings, and throws if that step refuses.
  *
  * @returns the loaded repos and the token, or `null` when `check` passed
- * @throws {TaskError} if resolving fails, a repo isn't ready or lacks its dependencies, or the token is missing
+ * @throws {TaskError} if resolving, fetching, or loading fails, a repo isn't ready or lacks its
+ * dependencies, or the token is missing
  * @nodocs
  */
 export const prepare_gitops_sync = async (
@@ -361,13 +350,10 @@ const log_gen_warnings = (warnings: Array<string>, log: Logger): void => {
 };
 
 /**
- * Refuses each npm repo the library analysis can't fully read — it would
- * read the repo's external types as `any`, and gro can cache the analysis at
- * `.gro/library.json` keyed on the repo's commit, so the degraded library
- * can outlive the fix until the repo's next commit. Each line names the
- * repo, what it lacks, and the fix; `gitops_sync` installs nothing.
- *
- * @returns the refusal message and its lines, or ok when every repo can be read
+ * Refuses each repo with a `package.json` whose dependencies the library analysis couldn't
+ * read (`analysis_setup_gap`), since it would read their types as `any`. gro can cache the
+ * analysis at `.gro/library.json` keyed on the repo's commit, so a degraded one can outlive
+ * the fix until the repo's next commit.
  */
 const check_analysis_setup = async (options: {
 	local_repo_paths: ReadonlyArray<LocalRepoPath>;
@@ -391,12 +377,12 @@ const check_analysis_setup = async (options: {
 };
 
 /**
- * What an npm repo lacks for the library analysis to resolve its dependencies'
- * types, and the fix: `node_modules`, or, when its `tsconfig.json` extends
- * `$app/tsconfig`, SvelteKit's generated `node_modules/$app/tsconfig.json`
- * (written by `svelte-kit sync`, which `gro sync` runs). The second lives
- * inside the first, so a repo without `node_modules` reports only that, with
- * both fixes when it needs both. `null` for a repo without a `package.json`.
+ * What a repo lacks for the library analysis to resolve its dependencies' types, and the fix:
+ * `node_modules`, or, when its `tsconfig.json` extends `$app/tsconfig`, SvelteKit's generated
+ * `node_modules/$app/tsconfig.json` (written by `svelte-kit sync`, which `gro sync` runs). The
+ * second lives inside the first, so a repo without `node_modules` reports only that, with both
+ * fixes when it needs both. `null` when nothing is missing, or for a repo without a
+ * `package.json`.
  */
 const analysis_setup_gap = async (
 	repo_dir: string,

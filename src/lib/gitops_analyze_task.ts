@@ -27,7 +27,6 @@ import {
 	type OutputFormatters
 } from './output_helpers.ts';
 
-/** The args of the task made by `create_gitops_analyze_task`. */
 export const GitopsAnalyzeTaskArgs = s.object({
 	registry: s.optional(
 		meta(s.string, {
@@ -76,10 +75,8 @@ export interface GitopsAnalyzeDeps {
 }
 
 /**
- * The body of `create_gitops_analyze_task`: loads the repos as they sit,
- * logs the readiness block, and outputs the dependency analysis. Under
- * `--format json` or `markdown` without `--outfile`, the log goes to stderr
- * and stdout carries the document alone (`route_human_output`).
+ * The body of `create_gitops_analyze_task`: loads the repos as they sit, logs the readiness
+ * block, and outputs the dependency analysis. A production cycle is reported, not thrown.
  *
  * @nodocs
  */
@@ -127,22 +124,19 @@ export const run_gitops_analyze = async (
 	});
 };
 
-// Data type for analysis output
 interface AnalysisData {
 	graph: DependencyGraph;
 	analysis: DependencyAnalysis;
-	/** The packages grouped by prod/peer dependency depth, or `null` under a production cycle. */
+	/** As in `RepoAnalysis`. */
 	levels: Array<Array<string>> | null;
 }
 
-// Create formatters for output_helpers
 const create_formatters = (): OutputFormatters<AnalysisData> => ({
 	json: (data) => format_json(data.graph, data.analysis, data.levels),
 	markdown: (data) => format_markdown(data.graph, data.analysis, data.levels),
 	stdout: (data, log) => format_stdout(data.graph, data.analysis, data.levels, log)
 });
 
-// Helper to calculate common statistics
 const calculate_stats = (graph: DependencyGraph) => {
 	const total_deps = Array.from(graph.nodes.values()).reduce(
 		(sum, node) => sum + node.dependencies.size,

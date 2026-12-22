@@ -12,45 +12,38 @@ import {
 import type { RepoJson } from './repo.svelte.ts';
 import type { LocalRepoWithLibrary } from './local_repo_library.ts';
 
-/**
- * Options for `fetch_repo_data`.
- */
 export interface FetchRepoDataOptions {
-	/** The repos to fetch GitHub metadata for, in order. */
 	local_repos: Array<LocalRepoWithLibrary>;
-	/** GitHub API token, sent with each request. */
 	token?: string;
-	/** Response memoization, from `fuz_util`'s `fetch.ts`. */
+	/**
+	 * The parsed values of past responses, which `fetch_value` revalidates with GitHub by
+	 * conditional requests. It's updated in place.
+	 */
 	cache?: FetchValueCache;
 	log?: Logger;
-	/** Milliseconds to wait before each API request. Defaults to `33`. */
+	/**
+	 * Milliseconds to wait before each API request.
+	 *
+	 * @default 33
+	 */
 	delay?: number;
-	/** Sent as the `x-github-api-version` header when set. */
+	/** Replaces the `x-github-api-version` header that `fetch_value` sends by default. */
 	github_api_version?: string;
-	/** The `fetch` the API requests go through, handed in by the caller. */
 	fetch: typeof globalThis.fetch;
 }
 
 /**
- * Fetches GitHub metadata (CI status, PRs) for all repos.
+ * Fetches each repo's CI status and pull requests from GitHub, in the order given. Requests
+ * go one at a time with a delay before each, to respect its rate limits.
  *
- * Fetches sequentially with a delay before each request to respect GitHub API
- * rate limits. Uses `await_in_loop` intentionally to avoid parallel requests
- * overwhelming the API. Each repo's GitHub owner and name come from its registry
- * entry's URL. CI status is read for the branch the entry follows (`main` when it
- * names none), and that branch is written to `RepoJson.branch`.
+ * CI status is read only for a repo whose registry entry declares `ci`, on the branch the
+ * entry follows, or `main` when it names none.
  *
- * A repo whose registry entry declares no CI (`ci: false`) isn't asked for
- * check runs, and one with none on its branch isn't a failure: both leave
- * `check_runs` `null` without logging. A failed fetch is logged as an error
- * and leaves `null` for that repo's `check_runs` or `pull_requests`, and the
- * remaining repos still fetch — except a 401 response or a repo URL without a
- * GitHub owner, which throw.
+ * Any error status but a 401 or 429 is logged and leaves `null` for that repo's `check_runs`
+ * or `pull_requests`, and the rest still fetch.
  *
- * @param options - the repos, credentials, cache, and pacing
- * @returns a `RepoJson` for each repo, in the order given
- * @throws {Error} on a 401 response (check `SECRET_GITHUB_API_TOKEN`) or a
- *   repo whose URL has no GitHub owner
+ * @throws {Error} on a 401 (check `SECRET_GITHUB_API_TOKEN`) or 429 response, a network failure, a
+ * response of an unexpected shape, or a repo that isn't on GitHub
  */
 export const fetch_repo_data = async (options: FetchRepoDataOptions): Promise<Array<RepoJson>> => {
 	const { local_repos, token, cache, log, delay = 33, github_api_version, fetch } = options;

@@ -14,7 +14,10 @@ import { meta } from '@fuzdev/fuz_schema/meta.ts';
 
 import type { ReposEntryStatus } from './repos_status.ts';
 
-/** A project's gitops config. */
+/**
+ * What a project's `gitops.config.ts` exports. `parse_gitops_config` also refuses a key that's
+ * repeated or contains a `/`, which this schema doesn't.
+ */
 export const GitopsConfig = s.object({
 	repos: meta(s.array(s.pipe(s.string, s.min_length(1))), {
 		description: 'repos.toml registry keys of owned repos, in the order tasks list them'
@@ -23,13 +26,13 @@ export const GitopsConfig = s.object({
 export type GitopsConfig = s.Infer<typeof GitopsConfig>;
 
 /**
- * The private repos a public host package must not publish. `gitops_sync` writes
- * every configured repo's GitHub metadata into the host project's generated
- * `repos.json` — a public site's data when the host package is public — so a
- * private repo in that config would leak. Empty when the host is private.
+ * The private repos a public host package must not publish, empty when the host is private.
+ * `gitops_sync` writes every configured repo's metadata into the host's generated
+ * `repos.json`, which is a public site's data when the host is public, so a private repo in
+ * its config would leak.
  *
  * @param entries - the configured repos' registry entries
- * @param host_is_private - whether the host `package.json` sets `private: true`
+ * @param host_is_private - whether the host's `package.json` sets `private: true`
  */
 export const gitops_config_leaked_private_repos = (
 	entries: ReadonlyArray<ReposEntryStatus>,

@@ -33,7 +33,6 @@ import {
 	type OutputFormatters
 } from './output_helpers.ts';
 
-/** The args of the task made by `create_gitops_plan_task`. */
 export const GitopsPlanTaskArgs = s.object({
 	registry: s.optional(
 		meta(s.string, {
@@ -51,10 +50,12 @@ export const GitopsPlanTaskArgs = s.object({
 export type GitopsPlanTaskArgs = s.Infer<typeof GitopsPlanTaskArgs>;
 
 /**
- * Makes the task that shows what a release would publish, offline: the
- * waves, version changes, dependency updates, and breaking change cascades.
- * It asks no registry, so every current version counts as released;
- * `create_gitops_release_task`'s plans from what the registry shows.
+ * Makes the task that shows what a release would publish: the waves, version changes,
+ * dependency updates, and breaking change cascades. The task fails when the plan has errors,
+ * after outputting it.
+ *
+ * It asks no registry, so every current version counts as released. The task of
+ * `create_gitops_release_task` plans from what the registry shows.
  *
  * @param get_deps - opens the task's handles, called when it runs, so its help needs none
  */
@@ -89,10 +90,8 @@ export interface GitopsPlanDeps {
 }
 
 /**
- * The body of `create_gitops_plan_task`: loads the repos as they sit,
- * logs the readiness block, generates the plan, and outputs it. Under
- * `--format json` or `markdown` without `--outfile`, the log goes to stderr
- * and stdout carries the document alone (`route_human_output`).
+ * The body of `create_gitops_plan_task`: loads the repos as they sit, logs the readiness
+ * block, generates the plan, and outputs it.
  *
  * @throws {Error} when the plan has errors that would block publishing, after outputting it
  * @nodocs

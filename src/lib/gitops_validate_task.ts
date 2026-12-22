@@ -16,7 +16,6 @@ import { log_dependency_analysis } from './log_helpers.ts';
 import { create_changeset_operations, create_repos_operations } from './operations_defaults.ts';
 import { reconcile_ci, repo_has_workflows } from './ci_reconcile.ts';
 
-/** The args of the task made by `create_gitops_validate_task`. */
 export const GitopsValidateTaskArgs = s.object({
 	registry: s.optional(
 		meta(s.string, {
@@ -29,8 +28,9 @@ export const GitopsValidateTaskArgs = s.object({
 export type GitopsValidateTaskArgs = s.Infer<typeof GitopsValidateTaskArgs>;
 
 /**
- * Makes the task that runs the read-only checks over the repos: the dependency analysis,
- * the publishing plan, and each repo's declared `ci` against its workflows.
+ * Makes the task that runs the read-only checks over the repos: the dependency analysis, the
+ * publishing plan, and each repo's declared `ci` against its workflow files. The task runs
+ * them all, then fails if any found an error. Warnings don't fail it.
  *
  * @param get_deps - opens the task's handles, called when it runs, so its help needs none
  */

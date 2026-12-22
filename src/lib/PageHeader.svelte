@@ -14,6 +14,10 @@
 		repo: { pkg_json: PkgJson };
 		nav_attrs?: SvelteHTMLElements['nav'];
 		attrs?: SvelteHTMLElements['header'];
+		/**
+		 * Rendered instead of the default `<nav>` and its breadcrumb, which leaves `nav_attrs`
+		 * unused.
+		 */
 		nav?: Snippet;
 		children?: Snippet;
 	} = $props();

@@ -13,7 +13,12 @@ export type WriteStdout = (content: string) => void;
 
 export interface OutputOptions {
 	format: OutputFormat;
+	/**
+	 * The file a `json` or `markdown` document goes to instead of stdout, absolute or relative
+	 * to the project. Its directory must exist.
+	 */
 	outfile?: string;
+	/** Required for the `stdout` format. */
 	log?: Logger;
 	/**
 	 * Where a `json` or `markdown` document goes without `outfile`; the one
@@ -27,35 +32,27 @@ export interface OutputOptions {
 
 export interface OutputFormatters<T> {
 	json: (data: T) => string;
+	/** Returns the document's lines. */
 	markdown: (data: T) => Array<string>;
-	/**
-	 * This function should call log methods directly for colored/styled output.
-	 */
+	/** Logs the data itself, through `log`. */
 	stdout: (data: T, log: Logger) => void;
 }
 
 /**
- * Whether a task's stdout carries a machine-readable document: a `json` or
- * `markdown` report not sent to `--outfile`.
- *
- * @param format - the task's `--format`
- * @param outfile - the task's `--outfile`, if any
+ * Whether a task's stdout carries a machine-readable document: a `json` or `markdown` report
+ * not sent to `outfile`.
  */
 export const output_is_machine = (format: string, outfile: string | undefined): boolean =>
 	(format === 'json' || format === 'markdown') && !outfile;
 
 /**
- * Keeps a task's stdout for its machine-readable document or stream when
- * `machine` is set: the logger's `info` and `debug` lines, which it writes with
- * `console.log`, go where its errors go — stderr — and child loggers inherit
- * that. Gro hands a task the logger its own lines go through, so gro's lines
- * after the task runs (`✓`, the timings) follow to stderr; the two it prints
- * before the task runs (`invoking`, `→ <task>`) stay on stdout, out of the
- * task's reach.
+ * Keeps a task's stdout for its machine-readable document or stream when `machine` is set. The
+ * logger's `info` and `debug` lines go to stderr, where its warnings and errors go, and child
+ * loggers inherit that.
  *
- * @param log - the task's logger
- * @param machine - whether stdout carries a machine-readable document or stream
- * @returns writes to the stdout the logger wrote to before, for the document
+ * The two lines gro logs before the task runs (`invoking`, `→ <task>`) stay on stdout.
+ *
+ * @returns a writer to the stdout the logger wrote to before, for the document
  * @mutates log - overrides its `console` when `machine` is set
  */
 export const route_human_output = (log: Logger, machine: boolean): WriteStdout => {
@@ -71,15 +68,10 @@ export const route_human_output = (log: Logger, machine: boolean): WriteStdout =
 };
 
 /**
- * Formats data and outputs to file or stdout based on options.
+ * Outputs `data` in one format. `stdout` logs it through `log`. `json` and `markdown` go to
+ * `outfile`, or to `write_stdout` without one.
  *
- * Supports three formats:
- * - stdout: Uses logger for colored/styled output (cannot use with `--outfile`)
- * - json: Stringified JSON
- * - markdown: Formatted markdown text
- *
- * @param fs_paths - opens `outfile`
- * @throws {Error} if stdout format used with `outfile`, or if logger missing for stdout
+ * @throws {Error} if the `stdout` format is used with `outfile`, or without `log`
  */
 export const format_and_output = async <T>(
 	fs_paths: Pick<FsPaths, 'open_path'>,

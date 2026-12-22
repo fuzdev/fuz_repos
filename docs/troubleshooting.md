@@ -130,9 +130,9 @@ error. npm's own config (`.npmrc`, `npm_config_registry`) picks the registry.
 
 ### "Awaiting the registry"
 
-A package the registry knows whose current version it doesn't show, with no
-changesets left: either `gro publish` put it out moments ago and it's still
-propagating (npm's CDN can take minutes), or the publish never finished. The
+A package whose current version the registry doesn't show, and that another
+configured package depends on for prod or peer, with no changesets left:
+either `gro publish` put it out moments ago and it's still propagating (npm's CDN can take minutes), or the publish never finished. The
 step holds its dependents — their ranges and publishes — until it shows.
 Rerun later, or pass `--wait` to poll for it (`--max_wait`, in ms, 10 minutes
 by default).
@@ -147,8 +147,10 @@ The registry has never seen the package, it has no changesets, and no
 configured package depends on it for prod or peer — an app or site that never
 publishes, most likely. It's an update-only leaf, like a private package: its
 own ranges move without an auto-bump, no range moves for it, and it doesn't
-hold the release. Mark it `"private": true` if it never will publish; add a
-changeset to publish it for the first time.
+hold the release. npm 11.18 and 12.2 answer the same for a published package
+whose new version isn't out, so check that its last `gro publish` finished.
+Mark it `"private": true` if it never will publish; add a changeset to publish
+it for the first time.
 
 A package the registry has never seen that something depends on for prod or
 peer is listed as awaiting the registry instead: npm answers a first publish

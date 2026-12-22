@@ -6,12 +6,13 @@
  * prod/peer topological order — explicit changesets, bump escalations a
  * breaking dependency forces, and auto-generated changesets for dependents —
  * then groups the packages that publish into waves: a wave's packages don't
- * depend on each other, so they publish together.
+ * depend on each other directly for prod or peer, so they publish together.
  *
- * The plan reads each package as its checkout sits. Given what the registry
- * shows (`GeneratePlanOptions.registry`), it also accounts for releases already
- * made: a package whose current version is out counts as released, and a
- * dependent whose range still trails it gets the rewrite it missed.
+ * The plan reads each package as its checkout sits, and counts its current
+ * version as released, so a dependent whose range still trails it gets the
+ * rewrite it missed. Given what the registry shows
+ * (`GeneratePlanOptions.registry`), it also names the packages whose current
+ * version isn't out.
  *
  * @module
  */
@@ -39,11 +40,16 @@ export interface VersionChange {
 	to: string;
 	bump_type: BumpType;
 	breaking: boolean;
+	/** Whether the package's own changesets give it a bump. Files that give it none don't count. */
 	has_changesets: boolean;
-	will_generate_changeset?: boolean; // True if changeset will be auto-generated for dependency updates
-	needs_bump_escalation?: boolean; // True if existing changesets need escalation for dependencies
-	existing_bump?: BumpType; // The bump type from existing changesets
-	required_bump?: BumpType; // The required bump type from dependencies
+	/** `true` for an `auto` change (`VersionChangeKind`). */
+	will_generate_changeset?: boolean;
+	/** `true` for an `escalation` change (`VersionChangeKind`). */
+	needs_bump_escalation?: boolean;
+	/** The bump the package's changesets ask for, set only for an escalation. */
+	existing_bump?: BumpType;
+	/** The bump the package's dependencies require, set only for an escalation. */
+	required_bump?: BumpType;
 }
 
 /**
@@ -54,11 +60,6 @@ export interface VersionChange {
  */
 export type VersionChangeKind = 'explicit' | 'escalation' | 'auto';
 
-/**
- * Classifies a version change — the one classification the plan's logger,
- * markdown, and release step share. A change without changesets of its own is
- * `auto` even if its bump was raised.
- */
 export const version_change_kind = (change: VersionChange): VersionChangeKind =>
 	!change.has_changesets ? 'auto' : change.needs_bump_escalation ? 'escalation' : 'explicit';
 
@@ -87,7 +88,7 @@ export interface VerboseChangesetDetail {
 	files: Array<{ filename: string; bump_type: BumpType; summary: string }>;
 }
 
-/** A breaking package and the direct prod/peer dependents its release rewrites. */
+/** A dependency and the direct prod/peer dependents whose ranges take a breaking move to it. */
 export interface VerbosePropagation {
 	source: string;
 	dependents: Array<{ pkg: string; dep_type: 'prod' | 'peer'; action: string }>;
@@ -95,8 +96,11 @@ export interface VerbosePropagation {
 
 export interface VerboseGraphSummary {
 	package_count: number;
+	/** How many dependencies are on packages in the graph, dev ones included. */
 	internal_dep_count: number;
+	/** Each edge runs from a dependent to its dependency, the reverse of `DependencyGraphJson.edges`. */
 	prod_peer_edges: Array<{ from: string; to: string; type: 'prod' | 'peer' }>;
+	/** In the same direction as `prod_peer_edges`. */
 	dev_edges: Array<{ from: string; to: string }>;
 	prod_cycle_count: number;
 	dev_cycle_count: number;
@@ -110,14 +114,24 @@ export interface VerboseData {
 
 export interface PublishingPlan {
 	/**
-	 * The packages that publish, grouped by their longest prod/peer path to
-	 * other packages that publish: a wave's packages depend only on earlier
-	 * waves, never on each other, so each wave publishes together. In config
-	 * order within a wave.
+	 * The packages that publish, grouped by the longest prod/peer path among them.
+	 * A wave's packages don't depend on each other directly for prod or peer, so
+	 * each wave publishes together once the earlier ones are out. In config order
+	 * within a wave.
 	 */
 	waves: Array<Array<string>>;
+	/** Prod/peer dependencies before their dependents. */
 	version_changes: Array<VersionChange>;
+	/**
+	 * Every range that moves, dev ones and private dependents' included, by dependent in config
+	 * order.
+	 */
 	dependency_updates: Array<DependencyUpdate>;
+	/**
+	 * The dependents whose prod/peer range takes a breaking move, by the dependency that moves it.
+	 * A dependency is here even if it doesn't publish, when a range lags behind its current
+	 * version.
+	 */
 	breaking_cascades: Map<string, Array<string>>;
 	/**
 	 * Packages whose current version the registry doesn't show, with no
@@ -129,8 +143,8 @@ export interface PublishingPlan {
 	awaiting_registry: Array<AwaitingRegistry>;
 	/**
 	 * Packages the registry has never seen, with no changesets of their own and
-	 * no configured package depending on them for prod or peer — apps or sites
-	 * that never publish, most likely, which `private` would say. Like private
+	 * no configured package depending on them for prod or peer. Most likely they're
+	 * apps or sites that never publish, which `private` would say. Like private
 	 * packages they're update-only leaves: no auto-bump, and no range moves for
 	 * them. Empty without registry observations.
 	 */
@@ -138,9 +152,17 @@ export interface PublishingPlan {
 	warnings: Array<string>;
 	/** Informational sentences, not warnings: excluded non-npm repos, dev dependency cycles. */
 	info: Array<string>;
-	/** Package names with no changesets and no version change — nothing to publish. */
+	/**
+	 * Packages with nothing to publish: no changesets and no version change, private ones included.
+	 * The ones in `awaiting_registry` and `never_published` aren't repeated here.
+	 */
 	no_changes: Array<string>;
+	/**
+	 * Problems that make the plan unusable, such as a prod/peer cycle or changesets that can't be
+	 * read. Check this first: a cycle leaves the rest looking like a release with nothing to do.
+	 */
 	errors: Array<string>;
+	/** Set only when the plan was generated with `GeneratePlanOptions.verbose`. */
 	verbose_data?: VerboseData;
 }
 
@@ -152,23 +174,26 @@ export interface GeneratePlanOptions {
 	 * What the registry shows for each package's current version, by name. With
 	 * no changesets, an `unlisted` one is `awaiting_registry`, and so is an
 	 * `unknown` one some package depends on for prod or peer; any other
-	 * `unknown` one is `never_published`. Without it, every current version
-	 * counts as released.
+	 * `unknown` one is `never_published`. A package missing from the map counts
+	 * as released, and with no map every package does.
 	 */
 	registry?: ReadonlyMap<string, RegistryVersion>;
 }
 
 /**
  * Generates the publishing plan in one pass over the prod/peer topological
- * order. Each package's dependencies are settled before it is reached, so its
- * required bump — from its prod/peer ranges against each dependency's version
- * after the release — is final when computed: explicit changesets, escalation,
- * or an auto-changeset, with no iteration.
+ * order. Each package's dependencies are settled before it is reached, so the
+ * bump they require is final when computed.
  *
- * Every package's version after the release is its predicted one when it
- * publishes and its current one otherwise, so a dependent whose range trails a
+ * A package's version after the release is its predicted one when it publishes
+ * and its current one otherwise, so a dependent whose range trails a
  * dependency's current version gets that rewrite too, along with the bump it
- * implies.
+ * implies. No range on a private or never-published package moves, though
+ * its own ranges do.
+ *
+ * Cycles and changesets that can't be read go in `PublishingPlan.errors`.
+ *
+ * @throws Error if a package that must take an auto-bump has a version that isn't `x.y.z`
  */
 export const generate_publishing_plan = async (
 	all_repos: Array<LocalRepo>,

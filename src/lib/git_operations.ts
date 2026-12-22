@@ -5,14 +5,19 @@ import type { SpawnCallOptions, SpawnOutput, SpawnProgram } from '@fuzdev/gro/sp
 // or a pinentry. `truncated` is ignored: stdout is never read, stderr only on failure, and the
 // usual cause is a daemon a hook or ssh's `ControlPersist` left holding a pipe
 
-// a `SIGKILL` skips git's cleanup, and the next git in this repo fails on the lock left behind
+/**
+ * A hint for a git killed over its output, or empty. A `SIGKILL` skips git's cleanup, and the next
+ * git that writes in this repo fails on the lock left behind.
+ */
 const to_killed_note = (output: SpawnOutput): string =>
 	output.truncated && output.kind === 'signaled' && output.signal === 'SIGKILL'
 		? ' after its output was cut; check for a stale .git/index.lock'
 		: '';
 
 /**
- * Adds files to git staging area and throws if anything goes wrong.
+ * Stages files (`git add`).
+ *
+ * @throws Error if git fails, with its stderr
  */
 export const git_add = async (
 	git: SpawnProgram,
@@ -30,9 +35,11 @@ export const git_add = async (
 };
 
 /**
- * Commits `files` alone with a message, leaving anything else staged out of
- * the commit, and throws if anything goes wrong. `files` must be non-empty:
- * an empty list would commit the whole index.
+ * Commits `files` alone, as they are in the working tree (`git commit -- <files>`), leaving
+ * anything else staged out of the commit. A new file must be staged with `git_add` first.
+ *
+ * @param files - must be non-empty, since an empty list would commit the whole index
+ * @throws Error if `files` is empty, or if git fails, as it does when none of them changed
  */
 export const git_commit = async (
 	git: SpawnProgram,

@@ -11,10 +11,15 @@ import { needs_update, to_updated_range, type VersionStrategy } from './version_
 import type { GitOperations, FsOperations, NpmOperations } from './operations.ts';
 
 export interface UpdatePackageJsonOptions {
+	/**
+	 * The prefix for a range that has none.
+	 * @default 'caret'
+	 */
 	strategy?: VersionStrategy;
 	/**
 	 * Whether the dependent republishes, so its prod/peer updates go in its
 	 * auto-changeset. A dev-only rewrite or a private dependent takes none.
+	 * @default false
 	 */
 	changeset?: boolean;
 	log?: Logger;
@@ -26,37 +31,28 @@ export interface UpdatePackageJsonOptions {
 const DEPENDENCY_SECTIONS = ['dependencies', 'devDependencies', 'peerDependencies'] as const;
 
 /**
- * Reads the indentation of a JSON document's first indented line, defaulting to tabs.
+ * The indentation of a JSON document's first indented line, or a tab. The rewrite keeps it so
+ * the file isn't reindented, nor the lockfile, whose indentation npm takes from `package.json`.
  */
 const to_json_indent = (content: string): string => /^([ \t]+)\S/m.exec(content)?.[1] ?? '\t';
 
 /**
- * Rewrites one dependent's `package.json` for its dependency updates and commits it,
- * with its auto-changeset when it republishes.
+ * Rewrites one dependent's `package.json` for its dependency updates and commits it. Its
+ * `package-lock.json`, when it has one, is brought in line in the same commit, along with its
+ * auto-changeset under `UpdatePackageJsonOptions.changeset`. The commit holds those files alone.
  *
- * Workflow:
- * 1. Rewrites each updated name in every section that lists it (dependencies,
- *    devDependencies, peerDependencies), so a package that is both a peer and a
- *    dev dependency moves in one commit
- * 2. Writes updated `package.json` in the indentation it was read with, so the
- *    rewrite moves only the ranges (npm also takes its lockfile's indentation from it)
- * 3. Brings an existing `package-lock.json` in line (`NpmOperations.update_lockfile`),
- *    so the commit passes `npm ci` and `gro publish`'s install check; on failure it
- *    restores `package.json`, leaving the repo as it found it
- * 4. With `changeset`, writes the dependent's one auto-changeset for its prod/peer
- *    updates, merging into it when an earlier rewrite wrote it
- *    (`write_dependency_updates_changeset`)
- * 5. Commits `package.json`, the lockfile when it changed, and the changeset, the message
- *    naming each updated version
+ * Each updated name moves in every section that lists it, so a package that is both a peer and a
+ * dev dependency moves in one commit. A range that `needs_update` leaves alone stays, and when all
+ * of them do, nothing is written.
  *
- * Each range keeps its existing prefix, else takes the strategy's (`to_updated_range`).
- * When no entry's value changes — every range already names its version — it writes,
- * creates, and commits nothing, or throws under `changeset`.
+ * When the lockfile update fails, `package.json` is restored. Any other failure leaves what was
+ * already written, some of it maybe staged.
  *
  * @param repo - the dependent
- * @param updates - its dependency updates, all naming `repo` as the dependent
- * @throws {Error} if file, npm, or git operations fail, or if nothing changes for a
- *   republishing dependent (`changeset`), whose changeset would go missing
+ * @param updates - must all name `repo` as the dependent, which isn't checked; with none, nothing
+ * happens
+ * @throws Error if a file, npm, or git operation fails, or if no range moves under
+ * `UpdatePackageJsonOptions.changeset`, since the dependent would republish without its changeset
  */
 export const update_package_json = async (
 	repo: LocalRepo,
@@ -192,8 +188,8 @@ export const update_package_json = async (
  *
  * @example
  * ```ts
- * to_dependency_update_commit_message(new Map([['@fuzdev/fuz_util', '0.79.0']]))
- * // 'update dependencies: @fuzdev/fuz_util 0.79.0'
+ * to_dependency_update_commit_message(new Map([['fuz_util', '0.79.0']]))
+ * // => 'update dependencies: fuz_util 0.79.0'
  * ```
  */
 export const to_dependency_update_commit_message = (updates: Map<string, string>): string =>

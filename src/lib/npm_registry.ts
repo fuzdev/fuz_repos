@@ -2,17 +2,39 @@ import type { Logger } from '@fuzdev/fuz_util/log.ts';
 import { st } from '@fuzdev/fuz_util/print.ts';
 
 /**
- * What the registry shows for one package version: the version is `listed`,
- * the package is known but the version `unlisted` (still propagating, or never
- * published), or the package itself is `unknown` (never published at all).
+ * What the registry shows for one package version:
+ *
+ * - `listed`: the version is there
+ * - `unlisted`: the package is there without the version, which is still propagating or was never
+ *   published
+ * - `unknown`: the package isn't there, either never published or a first publish still propagating
  */
 export type RegistryVersion = 'listed' | 'unlisted' | 'unknown';
 
 export interface WaitOptions {
 	log?: Logger;
+	/**
+	 * How many times to ask the registry. With the default delays, the default runs out after about
+	 * 22 minutes, so a longer `timeout` needs more.
+	 * @default 30
+	 */
 	max_attempts?: number;
+	/**
+	 * Milliseconds before the second attempt. Each later delay is 1.5 times the last, and every
+	 * delay takes up to 10% of jitter.
+	 * @default 1000
+	 */
 	initial_delay?: number;
+	/**
+	 * The most milliseconds between attempts.
+	 * @default 60_000
+	 */
 	max_delay?: number;
+	/**
+	 * Milliseconds to wait in all. It's checked before each attempt, so a wait can overrun it by
+	 * one delay and one attempt.
+	 * @default 300_000
+	 */
 	timeout?: number;
 }
 
@@ -22,8 +44,8 @@ export interface WaitOptions {
  */
 export interface NpmRegistryDeps {
 	/**
-	 * Runs `npm` with `args` and resolves to what it wrote to stdout — empty when
-	 * nothing, or when npm couldn't run. A throw counts as unavailable too.
+	 * Runs `npm` with `args` and resolves to its stdout, whatever its exit code. A throw reads as
+	 * the version not being there.
 	 */
 	run_npm: (args: Array<string>) => Promise<string>;
 	/** Sleeps for `ms` milliseconds. */
@@ -35,8 +57,8 @@ export interface NpmRegistryDeps {
 /**
  * Checks whether `pkg@version` is on the npm registry, by `npm view`.
  *
- * @returns `true` when the registry reports that exact version, `false` when it
- * doesn't or npm couldn't run
+ * @returns `true` when the registry reports that exact version, `false` when it doesn't or npm
+ * fails, an outage included
  */
 export const check_package_available = async (
 	pkg: string,
@@ -55,19 +77,10 @@ export const check_package_available = async (
 };
 
 /**
- * Waits for package version to propagate to NPM registry.
+ * Waits for a package version to show on the npm registry, polling with exponential backoff and
+ * jitter. An outage reads as the version not being there yet.
  *
- * Uses exponential backoff with jitter to avoid hammering registry.
- * Logs progress every 5 attempts. Respects timeout to avoid infinite waits.
- *
- * Critical for multi-repo publishing: ensures published packages are available
- * before updating dependent packages.
- *
- * @param options.max_attempts - max poll attempts (default 30)
- * @param options.initial_delay - starting delay in ms (default 1000)
- * @param options.max_delay - max delay between attempts (default 60000)
- * @param options.timeout - total timeout in ms (default 300000 = 5min)
- * @throws {Error} if timeout reached or max attempts exceeded
+ * @throws Error if the timeout or the attempts run out
  */
 export const wait_for_package = async (
 	pkg: string,

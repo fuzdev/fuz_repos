@@ -1,6 +1,5 @@
 /**
- * Helper functions for publishing plan calculations: the dependency updates a
- * release implies and the bump they require.
+ * The dependency updates a release implies, for `publishing_plan.ts`.
  *
  * @module
  */
@@ -12,7 +11,7 @@ import type { DependencyUpdate, VersionChange } from './publishing_plan.ts';
 /** A `package.json` dependency section. */
 export type DependencySection = DependencyUpdate['type'];
 
-/** Every dependency section, in the order updates are listed. */
+/** The dependency sections whose ranges a release updates, in the order updates are listed. */
 export const DEPENDENCY_SECTIONS: ReadonlyArray<DependencySection> = [
 	'dependencies',
 	'peerDependencies',
@@ -31,20 +30,18 @@ const to_section_dependencies = (
 
 /**
  * The updates one package's dependency ranges need so each names its
- * dependency's version after the release: `targets` maps every package to
- * that version, its predicted one when it publishes and its current one
- * otherwise. A range already naming it, or staged ahead of it, needs none
- * (`needs_update`).
+ * dependency's version after the release. A range already naming it, or staged
+ * ahead of it, needs none (`needs_update`).
  *
  * An update is breaking when the move from the range's base version is
  * (`to_range_update_bump`), so a range lagging its dependency's last release
- * counts what it skips; a range with no `x.y.z` base takes the dependency's
- * own change's breaking flag.
+ * counts what it skips. When the base or the new version isn't `x.y.z`, it takes
+ * the breaking flag of the dependency's own change, or `false` when it has none.
  *
  * @param repo - the dependent package
- * @param targets - every package's version after the release, by name
+ * @param targets - package versions after the release, by name: the predicted one when it
+ * publishes, else the current one; a range on a package it lacks never moves
  * @param changes - the version changes the release makes, by name
- * @param sections - the dependency sections to read
  */
 export const to_dependency_updates = (
 	repo: LocalRepo,
@@ -74,9 +71,8 @@ export const to_dependency_updates = (
 };
 
 /**
- * Calculates every dependency update between packages (`to_dependency_updates`
- * for each repo, in `repos` order) and the breaking cascades: each package whose release is breaking for some dependent's
- * prod/peer range, with those dependents.
+ * Calculates every dependency update between packages (`to_dependency_updates` for each repo, in
+ * `repos` order) and the breaking cascades (`PublishingPlan.breaking_cascades`).
  */
 export const calculate_dependency_updates = (
 	repos: ReadonlyArray<LocalRepo>,

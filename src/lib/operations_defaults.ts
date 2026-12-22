@@ -1,9 +1,8 @@
 /**
- * The real implementations of the operations interfaces, each built from the
+ * The real implementations of the interfaces in `operations.ts`, each built from the
  * handles it reaches: a program, or the paths it reads and writes. Nothing here
  * imports a granted host module, so the project's task file decides
  * which binary runs and with what environment.
- * For the interfaces and the dependency injection pattern, see `operations.ts`.
  *
  * @module
  */
@@ -28,14 +27,14 @@ import type {
 } from './operations.ts';
 
 /**
- * The options for a `repos` that reads local state alone. `repos` excludes the calling agent session
- * from a checkout's `busy` by `CLAUDE_PID`, and finds the others' records in `CLAUDE_CONFIG_DIR`.
+ * The options for a `repos` that reads local state alone. `repos` excludes the calling agent
+ * session from a checkout's `busy` by `CLAUDE_PID`, and finds the others' records in
+ * `CLAUDE_CONFIG_DIR`.
  */
 export const REPOS_PROGRAM_OPTIONS = {
 	pass_env: ['CLAUDE_PID', 'CLAUDE_CONFIG_DIR']
 } as const satisfies SpawnProgramOptions;
 
-/** Wrap an async function that returns a value */
 const wrap_with_value = async <T>(
 	fn: () => Promise<T>
 ): Promise<{ ok: true; value: T } | { ok: false; message: string }> => {
@@ -47,7 +46,6 @@ const wrap_with_value = async <T>(
 	}
 };
 
-/** Wrap an async function, ignoring its return value */
 const wrap_void = async (
 	fn: () => Promise<unknown>
 ): Promise<{ ok: true } | { ok: false; message: string }> => {
@@ -59,9 +57,7 @@ const wrap_void = async (
 	}
 };
 
-/**
- * The changeset operations over each repo's `.changeset/`.
- */
+/** The changeset operations over each repo's `.changeset/`. */
 export const create_changeset_operations = (
 	fs_paths: Pick<FsPaths, 'open_dir_path'>
 ): ChangesetOperations => ({
@@ -89,7 +85,11 @@ export const create_changeset_operations = (
 	}
 });
 
-// the directory is opened as a handle, so one that's gone fails before the program starts
+/**
+ * The options that run a program in `cwd`, or `undefined` for the project root.
+ *
+ * @throws Error if nothing is at `cwd`, so a repo that's gone fails before the program starts
+ */
 const to_call_options = async (
 	fs_paths: Pick<FsPaths, 'open_dir_path'>,
 	cwd: string | undefined
@@ -100,17 +100,13 @@ const to_call_options = async (
 	return { cwd: dir };
 };
 
-/**
- * What the operations that run a program in a repo reach beside the program.
- */
+/** What the operations that run a program in a repo reach beside the program. */
 export interface ProgramOperationsDeps {
 	/** Opens the repo a call runs in. */
 	fs_paths: Pick<FsPaths, 'open_dir_path'>;
 }
 
-/**
- * The git operations over a `git` program.
- */
+/** The git operations over a `git` program. */
 export const create_git_operations = ({
 	git,
 	fs_paths
@@ -161,6 +157,10 @@ export const create_repos_operations = (repos: SpawnProgram | null): ReposOperat
 
 /**
  * The npm operations over an `npm` program.
+ *
+ * `view_version` reads any E404 from npm as `unknown`. npm 11.18 and 12.2 answer E404 for a missing
+ * version of a published package too, so there a failed publish reads as `unknown`, and the plan
+ * can file the package under `PublishingPlan.never_published`.
  */
 export const create_npm_operations = ({
 	npm,
@@ -177,11 +177,11 @@ export const create_npm_operations = ({
 			try {
 				const spawned = await npm.out(['view', `${pkg}@${version}`, 'version']);
 				if (spawn_result_is_ok(spawned)) {
-					// an existing package without the version prints nothing
+					// where a missing version isn't an E404, it prints nothing
 					const listed = spawned.stdout.trim() === version;
 					return { ok: true, value: listed ? 'listed' : 'unlisted' };
 				}
-				// a package the registry doesn't know was never published
+				// the registry has no such package or, with some npm versions, no such version of it
 				if (spawned.stderr.includes('E404')) return { ok: true, value: 'unknown' };
 				const stderr = spawned.stderr.trim();
 				return {
@@ -229,8 +229,8 @@ export const create_npm_operations = ({
 };
 
 /**
- * Classifies a thrown filesystem error by its kind. What isn't a gro `FsError`,
- * or is one of a kind callers don't branch on, is `io_error`.
+ * Classifies a thrown filesystem error by its kind. A `not_granted` one reads as
+ * `permission_denied`. What isn't a gro `FsError`, or is one of any other kind, is `io_error`.
  */
 const fs_classify_error = (error: unknown): FsError => {
 	const message = format_error_detail(error);
@@ -249,9 +249,7 @@ const fs_classify_error = (error: unknown): FsError => {
 	return { kind: 'io_error', message };
 };
 
-/**
- * The fs operations over paths, each opened as a handle.
- */
+/** The fs operations over paths, each opened as a handle. */
 export const create_fs_operations = (fs_paths: Pick<FsPaths, 'open_path'>): FsOperations => ({
 	readFile: async (options) => {
 		try {

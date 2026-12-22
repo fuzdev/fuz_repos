@@ -1,8 +1,6 @@
 /**
- * Changeset parsing and version prediction from `.changeset/*.md` files.
- *
- * Reads changesets to determine which packages need publishing and their version bumps.
- * For auto-generating changesets during publishing, see `changeset_generator.ts`.
+ * Changeset parsing and version prediction from `.changeset/*.md` files. The changesets a release
+ * writes for dependency updates are `changeset_generator.ts`'s.
  *
  * @module
  */
@@ -16,19 +14,15 @@ import type { LocalRepo } from './local_repo.ts';
 import { compare_bump_types, calculate_next_version, type BumpType } from './version_utils.ts';
 
 export interface ChangesetInfo {
+	/** The file's name in `.changeset/`, extension included. */
 	filename: string;
 	packages: Array<{ name: string; bump_type: BumpType }>;
 	summary: string;
 }
 
 /**
- * Parses changeset content string from markdown format.
+ * Parses a changeset file's contents, in this format:
  *
- * Pure function for testability - no file I/O, just string parsing.
- * Extracts package names, bump types, and summary from YAML frontmatter format.
- * Returns null if format is invalid or no packages found.
- *
- * Expected format:
  * ```
  * ---
  * "package-name": patch
@@ -38,9 +32,11 @@ export interface ChangesetInfo {
  * Summary of changes
  * ```
  *
- * @param content - changeset markdown with YAML frontmatter
- * @param filename - optional filename for error reporting context
- * @returns parsed changeset info or null if invalid format
+ * Package names must be quoted, though the YAML of a changeset doesn't require it. A frontmatter
+ * line in any other form is skipped, one with a `none` bump included.
+ *
+ * @param filename - becomes the result's `filename`
+ * @returns `null` when no line names a package, or the `---` markers aren't there as shown
  */
 export const parse_changeset_content = (
 	content: string,
@@ -105,7 +101,7 @@ const open_changesets = async (
  * Reads a repo's changesets, warning on and leaving out each whose format is invalid.
  *
  * @returns the changesets, none when the repo has no `.changeset/`
- * @throws `FsError` - if one can't be read, so a changeset never goes missing from a plan unsaid
+ * @throws `FsError` - if the directory or a changeset can't be read
  */
 export const read_changesets = async (
 	fs_paths: Pick<FsPaths, 'open_dir_path'>,
@@ -126,15 +122,7 @@ export const read_changesets = async (
 	return changesets;
 };
 
-/**
- * Determines the bump type for a package from its changesets.
- *
- * When multiple changesets exist for the same package, returns the highest
- * bump type (major > minor > patch) to ensure the most significant change
- * is reflected in the version bump.
- *
- * @returns the highest bump type, or null if package has no changesets
- */
+/** The largest bump the changesets give a package, or `null` when none names it. */
 export const determine_bump_from_changesets = (
 	changesets: Array<ChangesetInfo>,
 	package_name: string
@@ -155,13 +143,9 @@ export const determine_bump_from_changesets = (
 };
 
 /**
- * Checks if a repo has any changeset files (excluding README.md).
+ * Whether a repo has any changeset files, `README.md` aside. A file counts even when it doesn't
+ * parse or names another package.
  *
- * Used by the publishing plan to determine which packages need to be
- * published. Returns false if `.changeset` directory doesn't exist
- * or contains only `README.md`.
- *
- * @returns true if repo has unpublished changesets
  * @throws `FsError` - if the directory can't be opened or listed
  */
 export const has_changesets = async (
@@ -173,15 +157,12 @@ export const has_changesets = async (
 };
 
 /**
- * Predicts the next version by analyzing all changesets in a repo.
+ * Predicts the version a repo's changesets lead to, by the largest bump they give its package. A
+ * repo with no version counts as `0.0.0`.
  *
- * Reads all changesets, determines the highest bump type for the package,
- * and calculates the next version. Returns null if no changesets found.
- *
- * Critical for dry-run mode accuracy - allows simulating publishes without
- * actually running `gro publish` which consumes changesets.
- *
- * @returns predicted version and bump type, or null if no changesets
+ * @returns `null` when none of the changesets that parse names the repo's package
+ * @throws `FsError` - if the directory or a changeset can't be read
+ * @throws Error if there's a bump and the current version isn't `x.y.z`
  */
 export const predict_next_version = async (
 	fs_paths: Pick<FsPaths, 'open_dir_path'>,

@@ -1,7 +1,5 @@
 /**
- * Logging and formatting functions for publishing plans.
- *
- * Includes both regular plan output and verbose diagnostic sections.
+ * Prints a publishing plan to a log, with the line formats the release step shares.
  *
  * @module
  */
@@ -22,27 +20,22 @@ import {
 import { to_updated_range, type VersionStrategy } from './version_utils.ts';
 
 export interface LogPlanOptions {
+	/** Logs the plan's `verbose_data` too, which only a plan generated with `verbose` has. */
 	verbose?: boolean;
 	/**
-	 * The prefix strategy the release step rewrites unprefixed ranges with, so the diffs show
-	 * what it writes. `gitops_plan` and `gitops_validate` take no strategy and show the default.
+	 * The strategy the diffs show for a range with no prefix. It should be the one the release step
+	 * writes with, `UpdatePackageJsonOptions.strategy`.
+	 * @default 'caret'
 	 */
 	version_strategy?: VersionStrategy;
 }
 
 const SEPARATOR = '────────────────────────────────────────';
 
-/**
- * Formats waves as one line each, numbered from 1: `1. a, b`.
- *
- * @param waves - the plan's waves, shallowest first
- */
+/** Formats waves as one line each, numbered from 1: `1. a, b`. */
 export const format_waves = (waves: ReadonlyArray<ReadonlyArray<string>>): Array<string> =>
 	waves.map((wave, i) => `${i + 1}. ${wave.join(', ')}`);
 
-/**
- * Logs a section header with separators.
- */
 const log_section_header = (title: string, log: Logger): void => {
 	log.info(st('dim', SEPARATOR));
 	log.info(st('dim', title));
@@ -57,8 +50,8 @@ export const to_dependency_type_label = (
 
 /**
  * Formats a package's dependency updates as diff-style lines, one `-`/`+` pair
- * per entry, each section labeled. The `+` side is the range the release step
- * writes (`to_updated_range`), its prefix kept.
+ * per entry, each section labeled. The `+` side is the rewritten range under
+ * `strategy` (`to_updated_range`).
  *
  * @param style - `color` for a publishing package, `dim` for one that doesn't republish
  */
@@ -84,9 +77,6 @@ const format_dependency_diffs = (
 	return lines;
 };
 
-/**
- * Logs a single version change with diff-style dependency updates.
- */
 const log_version_change_with_diffs = (
 	change: VersionChange,
 	index: number,
@@ -151,10 +141,8 @@ const log_version_change_with_diffs = (
 };
 
 /**
- * Logs a complete publishing plan to the console.
- *
- * Displays errors, the waves, version changes grouped by scenario,
- * dependency-only updates, packages awaiting the registry, warnings, and a summary.
+ * Logs a whole publishing plan: its errors at `error`, its warnings and the packages awaiting the
+ * registry at `warn`, and the rest at `info`.
  */
 export const log_publishing_plan = (
 	plan: PublishingPlan,
@@ -330,9 +318,6 @@ export const log_publishing_plan = (
 // Verbose logging functions
 //
 
-/**
- * Logs all verbose sections in order.
- */
 const log_verbose = (data: VerboseData, log: Logger): void => {
 	log.info(''); // Blank line before verbose sections
 
@@ -341,9 +326,6 @@ const log_verbose = (data: VerboseData, log: Logger): void => {
 	log_verbose_graph_summary(data.graph_summary, log);
 };
 
-/**
- * Logs changeset file details per package.
- */
 const log_verbose_changeset_details = (
 	details: Array<VerboseChangesetDetail>,
 	log: Logger
@@ -367,9 +349,8 @@ const log_verbose_changeset_details = (
 };
 
 /**
- * Logs each breaking package with the direct prod/peer dependents its publish
- * rewrites, one branch per dependent. Transitive spread shows as later sources,
- * since a dependent that republishes breaking is a source of its own.
+ * Logs each such dependency over its dependents, one branch each. A dependent whose own release is
+ * breaking for others shows as a source of its own.
  */
 const log_verbose_propagations = (propagations: Array<VerbosePropagation>, log: Logger): void => {
 	if (propagations.length === 0) return;
@@ -388,9 +369,6 @@ const log_verbose_propagations = (propagations: Array<VerbosePropagation>, log: 
 	log.info('');
 };
 
-/**
- * Logs dependency graph summary.
- */
 const log_verbose_graph_summary = (summary: VerboseGraphSummary, log: Logger): void => {
 	log_section_header('Dependency Graph', log);
 

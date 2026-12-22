@@ -36,8 +36,9 @@ gro task src/tasks/gitops_release.task.ts --wetrun --wait
 
 ## The Release Step
 
-A release publishes in **waves**: a wave's packages depend only on earlier
-waves, never on each other, so they publish together. Publishing is yours —
+A release publishes in **waves**: a wave's packages depend directly
+only on earlier waves, never on each other, so they publish together.
+Publishing is yours —
 `gro publish` in each repo the step names, inside one npm 2FA window — and the
 tool does the rest between waves. Each `gro task src/tasks/gitops_release.task.ts` derives where the
 release stands from what it observes, so it keeps no state between steps and
@@ -74,7 +75,7 @@ Each package lands in one state per step:
 | released | nothing to publish; the registry shows its current version | rewrites dependents still trailing it |
 | pending | changesets, or a dependency forces a bump | publishes in its wave |
 | awaiting the registry | its current version isn't on the registry yet, with no changesets: still propagating, or a publish that failed — a first publish too, when another configured package depends on it for prod or peer (npm answers E404 until it shows) | holds its dependents; `--wait` waits |
-| never published | the registry has never seen the package, it has no changesets, and nothing configured depends on it for prod or peer | an update-only leaf like a private package: its own ranges move, and no range moves for it — mark it `private` if it never will publish |
+| never published | npm answers E404 for its current version (never published or, with npm 11.18 and 12.2, a publish that failed or is propagating), it has no changesets, and nothing configured depends on it for prod or peer | an update-only leaf like a private package: its own ranges move, and no range moves for it — mark it `private` if it never will publish |
 
 The step holds a rewrite or a publish in a repo that isn't ready (see
 [Readiness](#readiness)), naming why, along with what depends on it, and
@@ -87,8 +88,9 @@ version isn't visible yet), runs `gro check` against the rewritten ranges,
 builds, publishes, and pushes the release commit and tag — which carries the
 step's rewrite commits with it.
 
-A step changes no version and publishes nothing. It reaches the network twice:
-the fetch, and `npm view`, which reads the registry npm's own config names.
+A step changes no version and publishes nothing. It reaches the network for
+the fetch, for `npm view`, and under `--wetrun` for the lockfile updates.
+`npm view` reads the registry npm's own config names.
 When npm can't answer for a package, the step stops before writing anything,
 so an outage never reads as unpublished.
 
@@ -143,7 +145,8 @@ naming the repo and why.
 
 A range moves when its dependency's version after the release is newer than
 the range's base version. A range already naming it, or staged ahead of it, is
-left alone — a rewrite never moves a range backward.
+left alone. When either version isn't `x.y.z` (a prerelease, `^2`,
+`>=1.0.0 <2`), the range moves whenever they differ, backward included.
 
 - **Production/peer deps**: Package must republish (triggers auto-changeset if
   needed)
@@ -165,7 +168,7 @@ When a package appears in both production/peer and dev dependencies,
 production/peer takes priority for dependency graph calculations. A rewrite
 moves every section that names the dependency, each keeping its own prefix
 (`>=0.79.0` beside `^0.79.0`), in one commit. The plan's diffs show the ranges
-as they'll be written.
+as they'll be written with the default `--range_strategy`.
 
 ## The Plan
 
@@ -204,8 +207,8 @@ Waves (each publishes together, after the ones above):
 
 A package's wave is one past the deepest wave among the packages it depends on
 (prod/peer) that also publish; a dependency that doesn't publish doesn't
-count. So a wave's packages never depend on each other, and the waves are as
-few as the dependency chains allow. Within a wave, packages follow config
+count. So a wave's packages never depend directly on each other, and the
+waves are as few as the dependency chains allow. Within a wave, packages follow config
 order. `gro task src/tasks/gitops_analyze.task.ts` shows the same grouping over every package, as
 dependency levels.
 

@@ -8,8 +8,8 @@
  * A dependency is **released** when it has nothing left to publish and the
  * registry shows its current version: dependents' ranges can move to it now,
  * and their installs will find it. A package publishes **now** when it's in
- * the plan's first wave, depends (prod/peer) on no package still awaiting the
- * registry, and its repo is ready.
+ * the plan's first wave, depends directly (prod/peer) on no package still
+ * awaiting the registry, and its repo is ready.
  *
  * The plan reads every repo as it sits, so a repo that isn't ready — behind
  * origin, off its branch, dirty — may hide a changeset, and what it says of
@@ -38,16 +38,23 @@ export interface ReleaseRewrite {
 export interface ReleaseHeld {
 	/** The held package's name. */
 	name: string;
-	/** Why it waits, each a line naming the fix. */
+	/** Why it waits, one line each. */
 	reasons: Array<string>;
 }
 
 export interface ReleaseState {
 	/** Rewrites whose dependencies are released and whose repos are ready. */
 	rewrites: Array<ReleaseRewrite>;
-	/** Rewrites whose dependencies are released but whose repos aren't ready. */
+	/**
+	 * Rewrites that wait because the dependent's repo isn't ready, or a dependency's isn't. In the
+	 * second case the dependent can have an entry in `rewrites` too, for its other dependencies. A
+	 * rewrite whose dependency has yet to publish or show on the registry is in neither list.
+	 */
 	rewrites_held: Array<ReleaseHeld & { updates: Array<DependencyUpdate> }>;
-	/** Packages to publish now, in dependency order: the first wave's ready ones. */
+	/**
+	 * Packages to publish now: the first wave's ready ones, in config order. One that's also in
+	 * `rewrites` must have its rewrite committed first.
+	 */
 	publish_now: Array<string>;
 	/** The first wave's packages that can't publish yet, and why. */
 	publish_held: Array<ReleaseHeld>;
@@ -56,22 +63,24 @@ export interface ReleaseState {
 }
 
 export interface ToReleaseStateOptions {
-	/** The plan, generated with registry observations. */
+	/**
+	 * The plan, generated with registry observations (`GeneratePlanOptions.registry`). Don't pass
+	 * a plan with `errors`: a cycle leaves it empty, which reads as `ReleaseState.done`.
+	 */
 	plan: PublishingPlan;
 	/** The configured npm repos, as loaded. */
 	repos: ReadonlyArray<LocalRepo>;
 	/**
-	 * Why each repo isn't ready to be written or published, by package name: a
-	 * repo absent or with no reasons is ready. Its dependents are held with it.
+	 * Why each repo isn't ready to be written or published, by package name. Its
+	 * dependents are held with it. Leave a ready repo out: an entry with no
+	 * reasons still holds its dependents.
 	 */
 	not_ready: ReadonlyMap<string, ReadonlyArray<string>>;
 	/** Problems with the whole report, which hold every repo. */
 	held_all?: ReadonlyArray<string>;
 }
 
-/**
- * Derives the release step from the plan and each repo's readiness.
- */
+/** Derives the release step from the plan and each repo's readiness. */
 export const to_release_state = (options: ToReleaseStateOptions): ReleaseState => {
 	const { plan, repos, not_ready, held_all = [] } = options;
 	const pending: Set<string> = new Set(plan.version_changes.map((vc) => vc.package_name));

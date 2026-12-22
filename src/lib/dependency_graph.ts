@@ -1,10 +1,6 @@
 /**
- * Dependency graph data structure and algorithms for multi-repo publishing.
- *
- * Provides the `DependencyGraph` class, built from local repos, with topological sort
- * (via `@fuzdev/fuz_util/sort.ts`), grouping into levels, cycle detection by
- * dependency type, and wildcard-range analysis.
- * For the order, the levels, and the analysis workflow, see `graph_validation.ts`.
+ * The dependency graph between the configured packages, and the grouping of its order into levels.
+ * `graph_validation.ts` builds one with its order, levels, and cycles worked out.
  *
  * @module
  */
@@ -34,13 +30,19 @@ export interface DependencyGraphJson {
 		dependencies: Array<{ name: string; spec: DependencySpec }>;
 		dependents: Array<string>;
 	}>;
+	/**
+	 * Each edge runs from a dependency to its dependent, the reverse of
+	 * `VerboseGraphSummary.prod_peer_edges`.
+	 */
 	edges: Array<{ from: string; to: string }>;
 }
 
 export interface DependencyNode {
 	name: string;
 	version: string;
+	/** Every dependency by name, packages outside the graph included. */
 	dependencies: Map<string, DependencySpec>;
+	/** The packages in the graph that depend on this one, for dev or otherwise. */
 	dependents: Set<string>;
 }
 
@@ -48,19 +50,21 @@ export interface DependencyNode {
 export interface DependencyAnalysis {
 	production_cycles: Array<Array<string>>;
 	dev_cycles: Array<Array<string>>;
+	/**
+	 * The `*` ranges, on packages outside the graph too. A dependency in several sections counts by
+	 * the one spec the graph keeps.
+	 */
 	wildcard_deps: Array<{ pkg: string; dep: string; version: string }>;
 }
 
 export class DependencyGraph {
 	nodes: Map<string, DependencyNode> = new Map();
-	edges: Map<string, Set<string>> = new Map(); // pkg -> dependents
+	/** Each package's dependents, by its name. */
+	edges: Map<string, Set<string>> = new Map();
 
 	/**
-	 * Builds the graph from local repos.
-	 *
-	 * Two passes: first creates nodes, then builds edges (dependents).
-	 * Prioritizes prod/peer deps over dev deps when the same package appears in
-	 * multiple dependency types (the stronger constraint wins).
+	 * A dependency listed in several sections takes one spec: its peer one if there is one, else
+	 * its prod one, else its dev one.
 	 */
 	constructor(repos: Array<LocalRepo>) {
 		// first pass: create nodes
@@ -111,15 +115,10 @@ export class DependencyGraph {
 	}
 
 	/**
-	 * Computes topological sort order for dependency graph.
+	 * The package names, dependencies before dependents.
 	 *
-	 * Delegates to `@fuzdev/fuz_util/sort.ts` for the sorting algorithm.
-	 * Throws if cycles detected.
-	 *
-	 * @param exclude_dev - if true, excludes dev dependencies to break cycles
-	 *   Publishing uses `exclude_dev`=true to handle circular dev deps.
-	 * @returns array of package names in dependency order (dependencies before dependents)
-	 * @throws {Error} if circular dependencies detected in included dependency types
+	 * @param exclude_dev - leaves dev dependencies out of the order, so their cycles don't break it
+	 * @throws Error if the dependencies it counts form a cycle
 	 */
 	topological_sort(exclude_dev = false): Array<string> {
 		const items = Array.from(this.nodes.values()).map((node) => ({
@@ -153,15 +152,13 @@ export class DependencyGraph {
 	}
 
 	/**
-	 * Detects circular dependencies, categorized by severity.
+	 * Finds the cycles among prod/peer dependencies, which leave no order to publish in, and the
+	 * ones among dev dependencies, which are normal. Each cycle ends with the name it starts with.
+	 * When cycles overlap, some may be left out, but never all of them.
 	 *
-	 * Production/peer cycles prevent publishing (impossible to order packages).
-	 * Dev cycles are normal (test utils, shared configs) and safely ignored.
-	 *
-	 * Uses DFS traversal with recursion stack to identify back edges.
-	 * Deduplicates cycles using sorted cycle keys.
-	 *
-	 * @returns object with `production_cycles` (errors) and `dev_cycles` (info)
+	 * A cycle that mixes the two kinds, such as `a` depending on `b` for prod and `b` on `a` for
+	 * dev, is in neither list. `topological_sort` still throws for one unless it excludes dev
+	 * dependencies.
 	 */
 	detect_cycles_by_type(): {
 		production_cycles: Array<Array<string>>;
@@ -173,8 +170,8 @@ export class DependencyGraph {
 	}
 
 	/**
-	 * Reports cycles by type and wildcard (`*`) dependency ranges.
-	 * Tolerates cycles: it reports them rather than throwing.
+	 * The graph's cycles by type (`detect_cycles_by_type`) and its wildcard (`*`) ranges. Doesn't
+	 * throw on a cycle.
 	 */
 	analyze(): DependencyAnalysis {
 		const { production_cycles, dev_cycles } = this.detect_cycles_by_type();
@@ -258,8 +255,8 @@ export class DependencyGraph {
 /**
  * Groups names into levels by their longest dependency path: a name's level is one
  * past the deepest of its dependencies in `names`, and dependencies outside
- * `names` don't count. So a level's names never depend on each other, and each
- * depends only on names in earlier levels — work within a level can run in
+ * `names` don't count. So a level's names never depend on each other directly, and
+ * each depends only on names in earlier levels: work within a level can run in
  * parallel. Within a level, names follow `rank` when given (config order, say),
  * else `order`.
  *

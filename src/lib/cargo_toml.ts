@@ -1,7 +1,7 @@
 /**
- * The handful of identity fields fuz_repos reads from a Rust repo's `Cargo.toml`
- * to render it on the dashboard. Everything is optional — a workspace root has
- * no `name`, and any field may be absent or inherited.
+ * The identity fields of a Rust repo's `Cargo.toml`. The dashboard shows `version` and
+ * `description`, and takes the name and URL from the registry. Everything is optional: a workspace
+ * root may have no `name`, and any field may be absent or inherited.
  */
 export interface CargoMetadata {
 	name?: string;
@@ -19,14 +19,12 @@ type CargoMetadataKey = (typeof CARGO_METADATA_KEYS)[number];
  * Extracts `name`/`version`/`description`/`repository` from the `[package]` and
  * `[workspace.package]` tables of a `Cargo.toml`.
  *
- * Deliberately not a full TOML parser: it scans for simple `key = "value"`
- * string entries in those two tables, which covers both a single-crate manifest
- * and a workspace root. Inline-table values like `version = { workspace = true }`
- * (and the equivalent `version.workspace = true`) are ignored — a member crate
- * inheriting from the workspace has no literal here, and fuz_repos only ever reads a
- * repo's root manifest, where these are concrete. The first non-empty value for a
- * key wins, so a top-level `[package]` takes precedence over `[workspace.package]`
- * when both appear.
+ * Deliberately not a full TOML parser: it scans for one-line `key = "value"` entries in those two
+ * tables. Any other value is ignored, an inherited one (`version.workspace = true`) included. The
+ * first value for a key wins, whichever table comes first in the file.
+ *
+ * Escapes aren't decoded: a value ends at its first quote, escaped or not, and a multi-line string
+ * reads as empty.
  */
 export const cargo_toml_parse = (contents: string): CargoMetadata => {
 	const metadata: CargoMetadata = {};

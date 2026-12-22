@@ -1,12 +1,7 @@
 /**
- * Dependency graph validation shared by the publishing plan and the analysis tasks.
- *
- * Builds the graph, detects cycles by type, and computes the topological order
- * and its levels, reporting cycles and sort failures in the result rather than throwing, so
- * each caller decides how to surface them: the plan turns them into errors,
- * `gitops_analyze` and `gitops_validate` format them.
- *
- * See also: `dependency_graph.ts` for the core graph data structure and algorithms.
+ * The dependency graph of the configured packages with its cycles, order, and levels worked out,
+ * shared by the publishing plan and the analysis tasks. A cycle is reported in the result rather
+ * than thrown, so each caller decides how to surface it.
  *
  * @module
  */
@@ -21,11 +16,11 @@ import { repo_is_npm, type LocalRepo } from './local_repo.ts';
 
 export interface GraphValidationResult {
 	graph: DependencyGraph;
-	/** Every package, dependencies before dependents over prod/peer edges. */
+	/** Every package, prod/peer dependencies before their dependents. */
 	order: Array<string>;
 	/**
 	 * `order` grouped by longest prod/peer dependency path (`group_into_levels`):
-	 * each level depends only on earlier ones. In the repos' order within a level.
+	 * each level depends for prod or peer only on earlier ones. In the repos' order within a level.
 	 */
 	levels: Array<Array<string>>;
 	production_cycles: Array<Array<string>>;
@@ -39,9 +34,7 @@ export interface GraphValidationResult {
  * and its levels (prod/peer dependencies only, so dev cycles don't block them).
  *
  * Never throws on cycles: a production/peer cycle leaves `order` and `levels`
- * empty and sets `sort_error`, and the caller reports it.
- *
- * @returns the graph, order, levels, and detected cycles
+ * empty and sets `sort_error`.
  */
 export const validate_dependency_graph = (repos: Array<LocalRepo>): GraphValidationResult => {
 	const graph = new DependencyGraph(repos);
@@ -75,14 +68,16 @@ export const validate_dependency_graph = (repos: Array<LocalRepo>): GraphValidat
 export interface RepoAnalysis {
 	graph: DependencyGraph;
 	analysis: DependencyAnalysis;
-	/** The packages grouped into dependency levels, or `null` when prod/peer cycles prevent ordering. */
+	/**
+	 * The packages grouped into dependency levels (`GraphValidationResult.levels`), or `null` when a
+	 * prod/peer cycle prevents ordering or there are no npm packages.
+	 */
 	levels: Array<Array<string>> | null;
 }
 
 /**
- * Builds the dependency graph and runs cycle/wildcard analysis, tolerating cycles
- * (reports rather than throws). The shared core of `gitops_analyze` and
- * `gitops_validate`, which format the result themselves.
+ * Builds the dependency graph of the npm repos, other kinds left out, and analyzes its cycles and
+ * wildcards. Cycles are reported in the result, never thrown.
  */
 export const analyze_repos = (repos: Array<LocalRepo>): RepoAnalysis => {
 	// only npm packages form the dependency graph; non-npm repos (e.g. cargo) are excluded

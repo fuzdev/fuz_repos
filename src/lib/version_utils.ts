@@ -1,45 +1,25 @@
 // TODO: candidate for extraction to `@fuzdev/fuz_util`
 
-/** A semver bump kind: `major`, `minor`, or `patch`. */
 export type BumpType = 'major' | 'minor' | 'patch';
 
 export const is_wildcard = (version: string): boolean => {
 	return version === '*';
 };
 
-/**
- * Strips version prefix (^, ~, >=, <=, etc) from a version string.
- */
+/** A range without its leading operator (`^`, `~`, `>=`, `<=`, `>`, `<`, or `=`), the rest as is. */
 export const strip_version_prefix = (version: string): string => {
 	return version.replace(/^(>=|<=|>|<|=|\^|~)/, '');
 };
 
-/**
- * Gets the version prefix (^, ~, >=, <=, or empty string).
- */
+/** The leading operator `strip_version_prefix` removes, or `''` with none. */
 export const get_version_prefix = (version: string): string => {
 	const match = /^(>=|<=|>|<|=|\^|~)/.exec(version);
 	return match ? match[1]! : '';
 };
 
 /**
- * Normalizes version string for comparison.
- *
- * Strips prefixes (^, ~, >=) to get bare version number.
- * Handles wildcards as-is. Used by `needs_update` to compare versions.
- *
- * @example
- * ```ts
- * normalize_version_for_comparison('^1.2.3') // '1.2.3'
- * ```
- * @example
- * ```ts
- * normalize_version_for_comparison('>=2.0.0') // '2.0.0'
- * ```
- * @example
- * ```ts
- * normalize_version_for_comparison('*') // '*'
- * ```
+ * A range's base version, for comparing with another: `^1.2.3` gives `1.2.3`, and `*` stays `*`.
+ * Only the leading operator is stripped, so `>=1.0.0 <2` gives `1.0.0 <2`.
  */
 export const normalize_version_for_comparison = (version: string): string => {
 	// Handle wildcards
@@ -55,11 +35,13 @@ export const normalize_version_for_comparison = (version: string): string => {
 };
 
 /**
- * Whether a dependency range must move to name `new_version`: a wildcard always
- * does, and so does a range whose base version is older. One already naming
- * it, or a newer version (a range staged ahead of a publish), doesn't — the
- * rewrite never moves a range backward. A base that isn't `x.y.z` moves
- * whenever it differs, and a protocol range (`file:`, `workspace:`, `npm:`) never.
+ * Whether a dependency range must move to name `new_version`. A wildcard always does, and so
+ * does a range whose base version is older. A range already naming it, or a newer version (one
+ * staged ahead of a publish), doesn't, so a rewrite never moves it backward.
+ *
+ * When either version isn't `x.y.z`, as in a prerelease or a compound range, the range moves
+ * whenever they differ, backward included. A protocol range (`file:`, `workspace:`, `npm:`)
+ * never moves.
  *
  * @example
  * ```ts
@@ -86,7 +68,8 @@ const VERSION_REGEX = /^(\d+)\.(\d+)\.(\d+)$/;
 /**
  * Compares two `x.y.z` versions.
  *
- * @returns negative when `a` is older, positive when newer, `0` when equal, or `null` when either isn't `x.y.z`
+ * @returns negative when `a` is older, positive when newer, `0` when equal, or `null` when either
+ * isn't `x.y.z`
  */
 export const compare_versions = (a: string, b: string): number | null => {
 	const pa = VERSION_REGEX.exec(a);
@@ -100,15 +83,16 @@ export const compare_versions = (a: string, b: string): number | null => {
 };
 
 /**
- * The bump a dependency range's move to `new_version` amounts to, measured
- * from the range's base version, and whether that's breaking — so a range
- * lagging behind its dependency's last release counts what it skips.
+ * The bump a dependency range's move to `new_version` amounts to, and whether it's breaking. It's
+ * measured from the range's base version, so a range lagging behind its dependency's last release
+ * counts what it skips.
  *
  * @example
  * ```ts
  * to_range_update_bump('^0.54.0', '0.55.1') // {bump_type: 'minor', breaking: true}
  * ```
- * @returns the bump, or `null` when the range has no `x.y.z` base (a wildcard, a compound range)
+ * @returns the bump, or `null` when `new_version` or the range's base isn't `x.y.z` (a wildcard, a
+ * compound range)
  */
 export const to_range_update_bump = (
 	current: string,
@@ -121,16 +105,8 @@ export const to_range_update_bump = (
 };
 
 /**
- * Determines version prefix to use when updating dependencies.
- *
- * Strategy:
- * - Wildcard (*): Use caret (^) as default
- * - Has existing prefix: Preserve it (^, ~, >=, <=, etc)
- * - No prefix: Use default_strategy
- *
- * This preserves user intent while handling wildcard replacements sensibly.
- *
- * @param default_strategy - prefix to use when no existing prefix found
+ * The prefix a rewritten range takes: the current range's own when it has one, `^` for a wildcard
+ * whatever the default, else `default_strategy`.
  */
 export const get_update_prefix = (
 	current_version: string,
@@ -152,8 +128,8 @@ export const get_update_prefix = (
 };
 
 /**
- * How a rewritten range is prefixed when the current one has no prefix of its
- * own (an existing prefix is always kept).
+ * How a rewritten range is prefixed when the current one is a bare version. An existing prefix is
+ * kept, and a wildcard takes `^` whatever the strategy.
  */
 export type VersionStrategy = 'exact' | 'caret' | 'tilde' | 'gte';
 
@@ -161,9 +137,12 @@ export const to_version_strategy_prefix = (strategy: VersionStrategy): '' | '^' 
 	strategy === 'exact' ? '' : strategy === 'caret' ? '^' : strategy === 'gte' ? '>=' : '~';
 
 /**
- * The range a dependency entry is rewritten to when `version` publishes: the
- * current range's prefix kept (see `get_update_prefix`), else the strategy's.
- * The release step writes it and the plan shows it, so the two agree.
+ * The range a dependency entry is rewritten to when `version` publishes, prefixed as
+ * `get_update_prefix` says. The release step writes it and the plan shows it, which agree when both
+ * use one strategy.
+ *
+ * Only the prefix is kept: a compound range loses the rest, `>=1.0.0 <2` becoming `>=1.1.0` for
+ * `1.1.0`.
  *
  * @example
  * ```ts
@@ -176,11 +155,7 @@ export const to_updated_range = (
 	strategy: VersionStrategy = 'caret'
 ): string => get_update_prefix(current, to_version_strategy_prefix(strategy)) + version;
 
-/**
- * Determines if a bump is a breaking change based on semver rules.
- * Pre-1.0: minor bumps are breaking
- * 1.0+: major bumps are breaking
- */
+/** Whether a bump is breaking: a minor or major one from a version before 1.0, else a major one. */
 export const is_breaking_change = (old_version: string, bump_type: BumpType): boolean => {
 	const [major] = old_version.split('.').map(Number);
 	const is_pre_1_0 = major === 0;
@@ -195,16 +170,10 @@ export const is_breaking_change = (old_version: string, bump_type: BumpType): bo
 };
 
 /**
- * The bump a package must take when one of its prod/peer dependencies updates.
- * Pre-1.0: `minor` for a breaking dependency, otherwise `patch`.
- * 1.0+: `major` for a breaking dependency, otherwise `patch`.
+ * The bump a package must take when one of its prod/peer dependencies updates: `patch`, or when an
+ * update is breaking, `minor` before 1.0 and `major` from then on.
  *
- * Single source of truth for the dependency-driven bump rule, shared by the plan
- * (`generate_publishing_plan`) and the auto-changeset generator
- * (`calculate_required_bump`) so the two never drift.
- *
- * @param current_version - the package's current version, used to detect the pre-1.0 regime
- * @param has_breaking_deps - whether any updated dependency is a breaking change
+ * @param current_version - the version of the package itself, not of the dependency
  */
 export const required_bump_for_dependency_update = (
 	current_version: string,
@@ -220,6 +189,10 @@ export const required_bump_for_dependency_update = (
 	return 'patch';
 };
 
+/**
+ * The bump that leads from an older `x.y.z` version to a newer one: its first part that grew. Equal
+ * versions read as `patch`. A downgrade isn't detected: `2.0.0` to `1.5.0` reads as `minor`.
+ */
 export const detect_bump_type = (old_version: string, new_version: string): BumpType => {
 	const old_parts = old_version.split('.').map(Number);
 	const new_parts = new_version.split('.').map(Number);
@@ -229,9 +202,7 @@ export const detect_bump_type = (old_version: string, new_version: string): Bump
 	return 'patch';
 };
 
-/**
- * Compares bump types. Returns positive if a > b, negative if a < b, 0 if equal.
- */
+/** Compares bump types. Returns positive if a > b, negative if a < b, 0 if equal. */
 export const compare_bump_types = (a: BumpType, b: BumpType): number => {
 	const order: Record<BumpType, number> = {
 		major: 3,
@@ -241,6 +212,11 @@ export const compare_bump_types = (a: BumpType, b: BumpType): number => {
 	return order[a] - order[b];
 };
 
+/**
+ * The version a bump leads to from an `x.y.z` one.
+ *
+ * @throws Error if `current_version` isn't `x.y.z`, a prerelease included
+ */
 export const calculate_next_version = (current_version: string, bump_type: BumpType): string => {
 	const parts = current_version.split('.').map(Number);
 	if (parts.length !== 3 || parts.some((p) => Number.isNaN(p))) {

@@ -1,8 +1,6 @@
 /**
- * Auto-generation of changesets for dependency updates during a release.
- *
- * Creates changesets when packages need to republish due to updated dependencies.
- * For parsing existing changesets, see `changeset_reader.ts`.
+ * The changesets a release writes for packages that republish because their dependencies updated.
+ * `changeset_reader.ts` parses changesets in general.
  *
  * @module
  */
@@ -21,7 +19,9 @@ import {
 import type { FsOperations } from './operations.ts';
 
 export interface DependencyVersionChange {
+	/** The dependency's name. */
 	package_name: string;
+	/** The base version of the dependent's range, or `*` for a wildcard. */
 	from_version: string;
 	to_version: string;
 	bump_type: 'major' | 'minor' | 'patch';
@@ -36,14 +36,13 @@ export interface DependencyVersionChange {
 export const DEPENDENCY_UPDATES_CHANGESET_FILENAME = 'dependency-updates.md';
 
 /**
- * Writes the dependent's auto-generated changeset, merging `updates` into the
- * one it already has: an earlier step of the release wrote it when another
- * dependency was rewritten. A dependency listed in both
- * keeps its earliest `from_version` and takes the latest `to_version`; the bump
- * is recomputed over the merged list, never below the file's own.
+ * Writes the dependent's auto-generated changeset. If an earlier step of the release already wrote
+ * one, `updates` are merged into it (`merge_dependency_updates`), and the bump is recomputed over
+ * the merged list, never below the file's own.
  *
  * @returns the changeset's path
- * @throws {Error} if a file at that name isn't an auto-generated dependency changeset, or on fs failure
+ * @throws Error if a file at that name isn't an auto-generated dependency changeset, or on fs
+ * failure
  */
 export const write_dependency_updates_changeset = async (
 	repo: LocalRepo,
@@ -137,8 +136,8 @@ const OTHER_HEADINGS = ['Updated dependencies:', 'Other dependency updates:'];
 /**
  * Reads back a changeset `generate_changeset_content` wrote for `package_name`:
  * its frontmatter bump and each `- name: from → to (bump)` line, breaking under
- * its heading. Strict, so a merge never drops what it can't read: any other
- * line — prose, another package, a hand edit — means the file isn't one.
+ * its heading. It's strict, so a merge never drops what it can't read: prose, another
+ * package, or any other line it doesn't know means the file isn't one.
  *
  * @returns the bump and changes, or `null` when the content isn't such a changeset
  */
@@ -183,16 +182,11 @@ const calculate_required_bump = (
 	);
 
 /**
- * Generates markdown changeset content for dependency updates.
+ * The contents of a dependent's auto-generated changeset, its breaking updates listed first under
+ * their own heading. `parse_dependency_updates_changeset` reads it back, so a change to one goes
+ * with the other.
  *
- * Creates properly formatted changeset with YAML frontmatter, summary,
- * and categorized list of breaking vs regular updates. Output format
- * matches changesets CLI for consistency.
- *
- * @param package_name - package receiving the dependency updates
- * @param updates - list of dependency changes with version info
- * @param bump_type - required bump type (calculated from breaking changes)
- * @returns markdown content ready to write to `.changeset/*.md` file
+ * @param package_name - the dependent
  */
 export const generate_changeset_content = (
 	package_name: string,
@@ -239,10 +233,10 @@ export const generate_changeset_content = (
 };
 
 /**
- * The auto-changeset lines for a dependent's prod/peer dependency updates, one
- * per dependency: from the range's base version to the new one, with the bump
- * and breaking flag the move amounts to. A range with no `x.y.z` base (a
- * wildcard) counts as a patch.
+ * The auto-changeset lines for a dependent's prod/peer dependency updates, dev ones left out. Each
+ * runs from the range's base version to the new one, with the bump that amounts to, or `patch` when
+ * either version isn't `x.y.z` (a wildcard, a prerelease). A dependency in two sections takes one
+ * line, merged as `merge_dependency_updates` does.
  */
 export const to_dependency_version_changes = (
 	updates: ReadonlyArray<DependencyUpdate>

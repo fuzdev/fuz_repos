@@ -3,11 +3,8 @@
  * GitHub Actions workflow files on disk.
  *
  * The registry (`repos.toml`) derives `ci` from visibility (on for public repos,
- * off for private) with per-repo overrides; this check catches drift between
- * that declaration and reality —
- * a repo that claims CI but ships no workflow, or one that disclaims CI yet
- * still carries one. Archived repos are frozen on their host, so their CI state
- * is intentionally left alone and they're skipped.
+ * off for private) with per-repo overrides. Archived repos are frozen on their
+ * host, so they're skipped.
  *
  * @module
  */
@@ -24,7 +21,7 @@ export type CiDriftKind =
 
 export interface CiDrift {
 	repo_url: string;
-	/** The declared/derived `ci` value. */
+	/** The declared or derived `ci` value from the registry. */
 	ci: boolean;
 	has_workflows: boolean;
 	kind: CiDriftKind;
@@ -32,18 +29,14 @@ export interface CiDrift {
 
 export interface CiReconcileInput {
 	repo_url: string;
-	/** The declared/derived `ci` value from the registry. */
+	/** The declared or derived `ci` value from the registry. */
 	ci: boolean;
 	/** Whether the repo has at least one workflow file on disk. */
 	has_workflows: boolean;
-	/** Whether the repo is archived (frozen) on its host; archived repos are skipped. */
 	archived: boolean;
 }
 
-/**
- * Compares each repo's declared `ci` against its actual workflow presence.
- * @returns one `CiDrift` per repo whose declaration and reality disagree
- */
+/** The repos whose declared `ci` and workflow files disagree, archived ones left out. */
 export const reconcile_ci = (repos: Array<CiReconcileInput>): Array<CiDrift> => {
 	const drift: Array<CiDrift> = [];
 	for (const repo of repos) {
@@ -59,7 +52,9 @@ export const reconcile_ci = (repos: Array<CiReconcileInput>): Array<CiDrift> => 
 };
 
 /**
- * Whether a local repo directory contains at least one GitHub Actions workflow.
+ * Whether a local repo directory contains at least one GitHub Actions workflow, a `.yml` or
+ * `.yaml` entry in `.github/workflows`.
+ *
  * @param repo_dir - absolute or project-relative path to the repo's local directory
  */
 export const repo_has_workflows = async (

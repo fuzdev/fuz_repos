@@ -5,7 +5,8 @@ import { format_file } from '@fuzdev/gro/format_file.ts';
 import {
 	deserialize_cache,
 	serialize_cache,
-	type FetchValueCache
+	type FetchValueCache,
+	type FetchValueCacheItem
 } from '@fuzdev/fuz_util/fetch.ts';
 
 import { read_path_if_exists, write_path } from './fs_path_helpers.ts';
@@ -17,8 +18,10 @@ export interface FetchCache {
 	name: string;
 	data: FetchValueCache; // TODO probably expose an API for this instead of passing the map directly
 	/**
-	 * Writes the cache file if `data` differs from what was loaded, creating its directory.
-	 * Resolves to whether it wrote.
+	 * Writes the entries of `data` that were read with `get` or written with `set` since the load,
+	 * and drops the rest from the file, though not from `data`. Creates the file's directory.
+	 *
+	 * Resolves to whether it wrote, `false` when those entries are the same as last loaded or saved.
 	 */
 	save: () => Promise<boolean>;
 }
@@ -36,45 +39,56 @@ export const create_fs_fetch_value_cache = async (
 	dir = posix_join(create_paths(fs_paths.project.path).build, 'fetch')
 ): Promise<FetchCache> => {
 	const data_path = posix_join(dir, name + '.json');
-	let data: FetchValueCache;
+	let loaded: FetchValueCache;
 	const cached = await read_path_if_exists(fs_paths, data_path);
 	if (cached !== null) {
 		try {
-			data = deserialize_cache(cached); // TODO pass schema to parse so failures invalidate the cache
+			loaded = deserialize_cache(cached); // TODO pass schema to parse so failures invalidate the cache
 		} catch (_err) {
 			// something went wrong, maybe the data format changed, so clear the cache
-			data = new Map();
+			loaded = new Map();
 			const opened = await fs_paths.open_path(data_path);
 			await opened.dir.remove(opened.path);
 		}
 	} else {
-		data = new Map();
+		loaded = new Map();
 	}
-	const initial = structuredClone(data);
+	const data = new UsedMap(loaded);
+	let saved = serialize_cache(loaded);
 	return {
 		name,
 		data,
 		save: async () => {
-			if (deep_equal_maps(initial, data)) {
+			const used: FetchValueCache = new Map([...data].filter(([key]) => data.used_keys.has(key)));
+			const serialized = serialize_cache(used);
+			if (serialized === saved) {
 				return false; // no changes to save
 			}
 			const opened = await fs_paths.open_path(posix_dirname(data_path));
 			if (opened.path) await opened.dir.mkdir(opened.path, { recursive: true });
-			await write_path(fs_paths, data_path, format_file(serialize_cache(data), { lang: 'json' }));
+			await write_path(fs_paths, data_path, format_file(serialized, { lang: 'json' }));
+			saved = serialized;
 			return true;
 		}
 	};
 };
 
-// TODO this is quick and dirty, but fine because it's only expected to be called during development
-const deep_equal_maps = (a: Map<unknown, unknown>, b: Map<unknown, unknown>): boolean => {
-	if (a.size !== b.size) {
-		return false;
+/** A copy of a cache that records the keys passed to `get` and `set` after it's made. */
+class UsedMap extends Map<string, FetchValueCacheItem> {
+	readonly used_keys: Set<string> = new Set();
+
+	constructor(entries: FetchValueCache) {
+		super(); // given the entries, it would call `set` before `used_keys` exists
+		for (const [key, item] of entries) super.set(key, item);
 	}
-	for (const [key, value] of a) {
-		if (!b.has(key) || JSON.stringify(b.get(key)) !== JSON.stringify(value)) {
-			return false;
-		}
+
+	override get(key: string): FetchValueCacheItem | undefined {
+		this.used_keys.add(key);
+		return super.get(key);
 	}
-	return true;
-};
+
+	override set(key: string, item: FetchValueCacheItem): this {
+		this.used_keys.add(key);
+		return super.set(key, item);
+	}
+}

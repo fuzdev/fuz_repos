@@ -1,5 +1,6 @@
 import { assert, describe, test } from 'vitest';
-import { assert_rejects, create_mock_logger } from '@fuzdev/fuz_util/testing.ts';
+import { RecordingLogger } from '@fuzdev/fuz_util/recording_logger.ts';
+import { assert_rejects } from '@fuzdev/fuz_util/testing.ts';
 
 import {
 	check_package_available,
@@ -86,14 +87,14 @@ describe('check_package_available', () => {
 	});
 
 	test('logs debug message on error', async () => {
-		const log = create_mock_logger();
+		const log = new RecordingLogger();
 		const registry = create_fake_registry(() => new Error('network timeout'));
 
 		await check_package_available('test-pkg', '1.2.3', { log }, registry.deps);
 
-		assert.strictEqual(log.debug_calls.length, 1);
-		assert.include(log.debug_calls[0] as string, 'test-pkg@1.2.3');
-		assert.include(log.debug_calls[0] as string, 'network timeout');
+		assert.strictEqual(log.texts('debug').length, 1);
+		assert.include(log.texts('debug')[0]!, 'test-pkg@1.2.3');
+		assert.include(log.texts('debug')[0]!, 'network timeout');
 	});
 
 	test('handles scoped package names', async () => {
@@ -203,36 +204,36 @@ describe('wait_for_package', () => {
 	});
 
 	test('logs progress every 5 attempts', async () => {
-		const log = create_mock_logger();
+		const log = new RecordingLogger();
 		const registry = available_from(12);
 
 		await wait_for_package('test-pkg', '1.0.0', { initial_delay: 10, log }, registry.deps);
 
-		const progress_logs = log.info_calls.filter((msg) => (msg as string).includes('Still waiting'));
+		const progress_logs = log.texts('info').filter((text) => text.includes('Still waiting'));
 		assert.strictEqual(progress_logs.length, 2);
-		assert.include(progress_logs[0] as string, 'attempt 5/30');
-		assert.include(progress_logs[1] as string, 'attempt 10/30');
+		assert.include(progress_logs[0]!, 'attempt 5/30');
+		assert.include(progress_logs[1]!, 'attempt 10/30');
 	});
 
 	test('logs progress without a total when the attempts are unlimited', async () => {
-		const log = create_mock_logger();
+		const log = new RecordingLogger();
 		const registry = available_from(6);
 		const options: WaitOptions = { max_attempts: Infinity, initial_delay: 10, log };
 
 		await wait_for_package('test-pkg', '1.0.0', options, registry.deps);
 
-		assert.include(log.info_calls[0] as string, '(attempt 5)');
+		assert.include(log.texts('info')[0]!, '(attempt 5)');
 	});
 
 	test('logs success message when package becomes available', async () => {
-		const log = create_mock_logger();
+		const log = new RecordingLogger();
 		const registry = available_from(1);
 
 		await wait_for_package('test-pkg', '1.0.0', { log }, registry.deps);
 
-		assert.strictEqual(log.info_calls.length, 1);
-		assert.include(log.info_calls[0] as string, 'test-pkg@1.0.0');
-		assert.include(log.info_calls[0] as string, 'available on NPM');
+		assert.strictEqual(log.texts('info').length, 1);
+		assert.include(log.texts('info')[0]!, 'test-pkg@1.0.0');
+		assert.include(log.texts('info')[0]!, 'available on NPM');
 	});
 
 	test('keeps retrying when npm fails to run', async () => {

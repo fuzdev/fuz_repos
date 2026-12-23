@@ -1,7 +1,7 @@
 import { assert, describe, test } from 'vitest';
 import { fs } from '@fuzdev/gro/fs.ts';
 import { create_fs_paths } from '@fuzdev/gro/fs_paths.ts';
-import { create_mock_logger } from '@fuzdev/fuz_util/testing.ts';
+import { RecordingLogger } from '@fuzdev/fuz_util/recording_logger.ts';
 import type { SpawnOutput, SpawnProgram } from '@fuzdev/gro/spawn.ts';
 
 import {
@@ -164,16 +164,16 @@ describe('create_npm_operations wait_for_package', () => {
 	test('logs to `wait_options.log` unless `log` is given', async () => {
 		const { program: npm } = create_fake_program({ code: 0, stdout: '1.0.0\n' });
 		const npm_ops = create_npm_operations({ npm, fs_paths });
-		const inner = create_mock_logger();
-		const outer = create_mock_logger();
+		const inner = new RecordingLogger();
+		const outer = new RecordingLogger();
 		const options = { pkg: 'a', version: '1.0.0', wait_options: { log: inner } };
 
 		await npm_ops.wait_for_package(options);
-		assert.strictEqual(inner.info_calls.length, 1);
+		assert.strictEqual(inner.texts('info').length, 1);
 
 		await npm_ops.wait_for_package({ ...options, log: outer });
-		assert.strictEqual(inner.info_calls.length, 1);
-		assert.strictEqual(outer.info_calls.length, 1);
+		assert.strictEqual(inner.texts('info').length, 1);
+		assert.strictEqual(outer.texts('info').length, 1);
 	});
 });
 

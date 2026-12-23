@@ -1,8 +1,4 @@
-/**
- * The identity fields of a Rust repo's `Cargo.toml`. The dashboard shows `version` and
- * `description`, and takes the name and URL from the registry. Everything is optional: a workspace
- * root may have no `name`, and any field may be absent or inherited.
- */
+/** The identity fields of a Rust repo's `Cargo.toml`, as `cargo_toml_parse` finds them. */
 export interface CargoMetadata {
 	name?: string;
 	version?: string;

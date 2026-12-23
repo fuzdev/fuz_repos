@@ -56,6 +56,7 @@ export const reconcile_ci = (repos: Array<CiReconcileInput>): Array<CiDrift> => 
  * `.yaml` entry in `.github/workflows`.
  *
  * @param repo_dir - absolute or project-relative path to the repo's local directory
+ * @throws `FsError` - gro's, if the directory can't be opened or listed
  */
 export const repo_has_workflows = async (
 	fs_paths: Pick<FsPaths, 'open_dir_path'>,

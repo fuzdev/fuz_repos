@@ -23,8 +23,8 @@ export interface LogPlanOptions {
 	/** Logs the plan's `verbose_data` too, which only a plan generated with `verbose` has. */
 	verbose?: boolean;
 	/**
-	 * The strategy the diffs show for a range with no prefix. It should be the one the release step
-	 * writes with, `UpdatePackageJsonOptions.strategy`.
+	 * The prefix the diffs show for a range that has none, `*` aside (`VersionStrategy`). It should
+	 * be the one the release step writes with, `UpdatePackageJsonOptions.strategy`.
 	 * @default 'caret'
 	 */
 	version_strategy?: VersionStrategy;
@@ -42,7 +42,6 @@ const log_section_header = (title: string, log: Logger): void => {
 	log.info(st('dim', SEPARATOR));
 };
 
-/** The short label of a dependency section: `prod`, `peer`, or `dev`. */
 export const to_dependency_type_label = (
 	type: DependencyUpdate['type']
 ): 'prod' | 'peer' | 'dev' =>
@@ -195,9 +194,7 @@ export const log_publishing_plan = (
 		);
 		const with_auto_changesets = ordered_changes.filter((vc) => version_change_kind(vc) === 'auto');
 
-		// A single running counter across all groups so positions read 1..N with no
-		// gaps. (Numbering per-group index would make the first group skip the numbers
-		// that land in a later group, e.g. jump from `[9/12]` to `[11/12]`.)
+		// one counter across the groups, so positions read 1..N
 		const total = ordered_changes.length;
 		let position = 0;
 		const log_change_group = (
@@ -256,7 +253,7 @@ export const log_publishing_plan = (
 		log.info('');
 	}
 
-	// Released but not yet visible: their dependents wait on the registry
+	// Current versions the registry doesn't show: their dependents wait
 	if (awaiting_registry.length > 0) {
 		log.warn(st('yellow', 'Awaiting the registry (still propagating, or not published):'));
 		for (const { name, version } of awaiting_registry) {
@@ -349,8 +346,8 @@ const log_verbose_changeset_details = (
 };
 
 /**
- * Logs each such dependency over its dependents, one branch each. A dependent whose own release is
- * breaking for others shows as a source of its own.
+ * Logs each dependency over the dependents whose ranges take a breaking move to it, one branch
+ * each. A dependent whose own release is breaking for others shows as a source of its own.
  */
 const log_verbose_propagations = (propagations: Array<VerbosePropagation>, log: Logger): void => {
 	if (propagations.length === 0) return;

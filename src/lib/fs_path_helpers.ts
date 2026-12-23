@@ -12,7 +12,8 @@ import type { FsPaths } from '@fuzdev/gro/fs_paths.ts';
  *
  * @param path - absolute, or relative to the project
  * @returns the contents, or `null` when nothing is at `path`
- * @throws `FsError` - if it can't be read for another reason, such as a file in place of a directory
+ * @throws `FsError` - gro's, if it can't be read for another reason, such as a file in place of a
+ * directory
  */
 export const read_path_if_exists = async (
 	fs_paths: Pick<FsPaths, 'open_path'>,
@@ -26,7 +27,7 @@ export const read_path_if_exists = async (
  * Writes a file, replacing what's there.
  *
  * @param path - absolute, or relative to the project
- * @throws `FsError` - if it can't be written, its directory missing included
+ * @throws `FsError` - gro's, if it can't be written, its directory missing included
  */
 export const write_path = async (
 	fs_paths: Pick<FsPaths, 'open_path'>,

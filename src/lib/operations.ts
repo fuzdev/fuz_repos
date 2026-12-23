@@ -27,11 +27,11 @@ import type { ChangesetInfo } from './changeset_reader.ts';
 import type { BumpType } from './version_utils.ts';
 import type { RegistryVersion, WaitOptions } from './npm_registry.ts';
 
-/** Reads a repo's `.changeset/*.md` files, and predicts the version they lead to. */
 export interface ChangesetOperations {
 	/**
 	 * Whether a repo has any changeset files, `README.md` aside. A file counts even when it doesn't
-	 * parse or names another package, so `predict_next_version` can still be `null`.
+	 * parse or names another package, so `predict_next_version` can still be `null`. `false` when
+	 * the repo has no `.changeset/`.
 	 */
 	has_changesets: (options: {
 		repo: LocalRepo;
@@ -119,8 +119,8 @@ export interface ReposOperations {
 }
 
 /**
- * npm operations: whether a version is out, waiting for one to propagate, and updating a repo's
- * lockfile. npm's own config picks the registry, so a scope pointed elsewhere is read there.
+ * The npm operations. npm's own config picks the registry, so a scope pointed elsewhere is read
+ * there.
  */
 export interface NpmOperations {
 	/**

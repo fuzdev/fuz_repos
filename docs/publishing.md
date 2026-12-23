@@ -56,8 +56,9 @@ is safe to run any time:
    (`update dependencies: <name> <version>`), its `package-lock.json` brought
    in line by `npm install --package-lock-only` in the same commit, so the
    commit passes `npm ci` and `gro publish`'s install check. A dependent that
-   republishes gets its auto-changeset in that commit too. Only under `--wetrun`; without
-   it the step says what it would write and changes nothing.
+   republishes gets its auto-changeset in that commit too, when a prod/peer range
+   moved. Only under `--wetrun`; without it the step says what it would write and
+   changes nothing.
 4. **Name the wave.** It prints the commands for the packages to publish now —
    the plan's first wave, less any held — with a line that runs them all, and
    the later waves as a forecast.
@@ -163,12 +164,13 @@ Whether a move is **breaking** is measured from the range's base version, not
 just from the dependency's own release: a dependent naming `^0.54.0` whose
 dependency goes `0.55.0 → 0.55.1` skips a breaking minor, so it takes the
 bump that requires. This is what makes a range that lagged — a cascade stopped
-partway, or a release made by hand — come out right.
+partway, or a release made by hand — come out right. When either version isn't
+`x.y.z`, as with a `*` range, the dependency's own release decides.
 
 When a package appears in both production/peer and dev dependencies,
 production/peer takes priority for dependency graph calculations. A rewrite
-moves every section that names the dependency, each keeping its own prefix
-(`>=0.79.0` beside `^0.79.0`), in one commit. The plan's diffs show the ranges
+moves each prod, peer, and dev section that names the dependency, each keeping
+its own prefix (`>=0.79.0` beside `^0.79.0`), in one commit. The plan's diffs show the ranges
 as they'll be written with the default `--range_strategy`.
 
 ## The Plan

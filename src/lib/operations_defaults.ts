@@ -28,9 +28,9 @@ import type {
 } from './operations.ts';
 
 /**
- * The options for a `repos` that reads local state alone. `repos` excludes the calling agent
- * session from a checkout's `busy` by `CLAUDE_PID`, and finds the others' records in
- * `CLAUDE_CONFIG_DIR`.
+ * The options for a `repos` that reads local state alone. `repos` recognizes the calling agent
+ * session by `CLAUDE_PID`, and finds the live sessions' records in `CLAUDE_CONFIG_DIR` and
+ * `~/.claude`.
  */
 export const REPOS_PROGRAM_OPTIONS = {
 	pass_env: ['CLAUDE_PID', 'CLAUDE_CONFIG_DIR']
@@ -58,7 +58,6 @@ const wrap_void = async (
 	}
 };
 
-/** The changeset operations over each repo's `.changeset/`. */
 export const create_changeset_operations = (
 	fs_paths: Pick<FsPaths, 'open_dir_path'>
 ): ChangesetOperations => ({
@@ -101,13 +100,11 @@ const to_call_options = async (
 	return { cwd: dir };
 };
 
-/** What the operations that run a program in a repo reach beside the program. */
 export interface ProgramOperationsDeps {
 	/** Opens the repo a call runs in. */
 	fs_paths: Pick<FsPaths, 'open_dir_path'>;
 }
 
-/** The git operations over a `git` program. */
 export const create_git_operations = ({
 	git,
 	fs_paths
@@ -156,7 +153,6 @@ export const create_repos_operations = (repos: SpawnProgram | null): ReposOperat
 	}
 });
 
-/** The npm operations over an `npm` program. */
 export const create_npm_operations = ({
 	npm,
 	fs_paths
@@ -260,7 +256,6 @@ const fs_classify_error = (error: unknown): FsError => {
 	return { kind: 'io_error', message };
 };
 
-/** The fs operations over paths, each opened as a handle. */
 export const create_fs_operations = (fs_paths: Pick<FsPaths, 'open_path'>): FsOperations => ({
 	readFile: async (options) => {
 		try {

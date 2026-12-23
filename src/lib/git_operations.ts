@@ -2,8 +2,9 @@ import { to_spawn_result_message, spawn_result_is_ok } from '@fuzdev/gro/cli.ts'
 import type { SpawnCallOptions, SpawnOutput, SpawnProgram } from '@fuzdev/gro/spawn.ts';
 
 // `stdin: 'inherit'` keeps git in the terminal's session, so `/dev/tty` still reaches ssh, a hook,
-// or a pinentry. `truncated` is ignored: stdout is never read, stderr only on failure, and the
-// usual cause is a daemon a hook or ssh's `ControlPersist` left holding a pipe
+// or a pinentry. A `truncated` output doesn't fail a git that exited 0: stdout is never read, stderr
+// only on failure, and the usual cause is a daemon a hook or ssh's `ControlPersist` left holding a
+// pipe
 
 /**
  * A hint for a git killed over its output, or empty. A `SIGKILL` skips git's cleanup, and the next

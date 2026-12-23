@@ -46,12 +46,12 @@ export interface FetchRepoDataOptions {
  * A failed request is logged and leaves `null` for that repo's `check_runs` or
  * `pull_requests`, and the rest still fetch. That covers a network failure, an error status
  * other than 401 or 429, and a response of an unexpected shape. A last warning counts the
- * failures, since the dashboard shows a `null` as if there were nothing to report. When every
- * request failed it throws, so an outage can't replace the site's data with `null`s.
+ * failures, since the dashboard shows a `null` as if there were nothing to report.
  *
  * @throws {Error} on a 401 (check `SECRET_GITHUB_API_TOKEN`) or 429 response, or a repo that isn't
  * on GitHub
- * @throws {TaskError} if there are repos and every request failed
+ * @throws {TaskError} if there are repos and every request failed, so an outage can't replace the
+ * site's data with `null`s
  */
 export const fetch_repo_data = async (options: FetchRepoDataOptions): Promise<Array<RepoJson>> => {
 	const { local_repos, token, cache, log, delay = 33, github_api_version, fetch } = options;

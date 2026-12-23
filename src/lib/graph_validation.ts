@@ -1,7 +1,7 @@
 /**
- * The dependency graph of the configured packages with its cycles, order, and levels worked out,
- * shared by the publishing plan and the analysis tasks. A cycle is reported in the result rather
- * than thrown, so each caller decides how to surface it.
+ * The dependency graph of the configured packages with its cycles, order, and levels worked
+ * out. A cycle is reported in the result rather than thrown, so each caller decides how to surface
+ * it.
  *
  * @module
  */
@@ -77,10 +77,9 @@ export interface RepoAnalysis {
 
 /**
  * Builds the dependency graph of the npm repos, other kinds left out, and analyzes its cycles and
- * wildcards. Cycles are reported in the result, never thrown.
+ * wildcards.
  */
 export const analyze_repos = (repos: Array<LocalRepo>): RepoAnalysis => {
-	// only npm packages form the dependency graph; non-npm repos (e.g. cargo) are excluded
 	const { graph, levels } = validate_dependency_graph(repos.filter(repo_is_npm));
 	return {
 		graph,

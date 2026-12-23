@@ -5,14 +5,11 @@
  * `generate_publishing_plan` resolves the whole cascade in one pass over the
  * prod/peer topological order — explicit changesets, bump escalations a
  * breaking dependency forces, and auto-generated changesets for dependents —
- * then groups the packages that publish into waves: a wave's packages don't
- * depend on each other directly for prod or peer, so they publish together.
+ * then groups the packages that publish into waves (`PublishingPlan.waves`).
  *
- * The plan reads each package as its checkout sits, and counts its current
- * version as released, so a dependent whose range still trails it gets the
- * rewrite it missed. Given what the registry shows
- * (`GeneratePlanOptions.registry`), it also names the packages whose current
- * version isn't out.
+ * The plan reads each package as its checkout sits. Given what the registry shows
+ * (`GeneratePlanOptions.registry`), it also fills `PublishingPlan.awaiting_registry`
+ * and `PublishingPlan.never_published`.
  *
  * @module
  */
@@ -73,7 +70,11 @@ export interface DependencyUpdate {
 	/** The dependency's version after the release. */
 	new_version: string;
 	type: 'dependencies' | 'devDependencies' | 'peerDependencies';
-	/** Whether the move from the range's base version is breaking. */
+	/**
+	 * Whether the move from the range's base version is breaking. When either version isn't
+	 * `x.y.z`, as with a `*` range, it's whether the dependency's own version change is, `false`
+	 * when it has none.
+	 */
 	breaking: boolean;
 }
 
@@ -146,8 +147,8 @@ export interface PublishingPlan {
 	 * Packages the registry doesn't show at all, with no bump from their changesets and
 	 * no configured package depending on them for prod or peer. Most likely they're
 	 * apps or sites that never publish, which `private` would say. Like private
-	 * packages they're update-only leaves: no auto-bump, and no range moves for
-	 * them. Empty without registry observations.
+	 * packages, they get no auto-bump and no dependent's range moves to them, though
+	 * their own ranges move. Empty without registry observations.
 	 */
 	never_published: Array<string>;
 	warnings: Array<string>;
@@ -172,19 +173,16 @@ export interface GeneratePlanOptions {
 	ops: ChangesetOperations;
 	verbose?: boolean;
 	/**
-	 * What the registry shows for each package's current version, by name. With
-	 * no bump from its changesets, an `unlisted` one is `awaiting_registry`, and so is an
-	 * `unknown` one some package depends on for prod or peer; any other
-	 * `unknown` one is `never_published`. A package missing from the map counts
-	 * as released, and with no map every package does.
+	 * What the registry shows for each package's current version, by name. It decides
+	 * `PublishingPlan.awaiting_registry` and `PublishingPlan.never_published`. A package missing
+	 * from the map counts as released, and with no map every package does.
 	 */
 	registry?: ReadonlyMap<string, RegistryVersion>;
 }
 
 /**
- * Generates the publishing plan in one pass over the prod/peer topological
- * order. Each package's dependencies are settled before it is reached, so the
- * bump they require is final when computed.
+ * Generates the publishing plan of the npm repos in `all_repos`. The others are only named in
+ * `PublishingPlan.info`.
  *
  * A package's version after the release is its predicted one when it publishes
  * and its current one otherwise, so a dependent whose range trails a
@@ -227,7 +225,6 @@ export const generate_publishing_plan = async (
 	for (const cycle of production_cycles) {
 		errors.push(`Production dependency cycle: ${cycle.join(' → ')}`);
 	}
-	// Dev cycles are shown in gitops_analyze, not repeated here
 	if (dev_cycles.length > 0) {
 		info.push(
 			`${dev_cycles.length} dev dependency cycle(s) detected (normal, shown in gitops_analyze)`
@@ -473,9 +470,7 @@ const read_changeset_detail = async (
 };
 
 /**
- * Words the warning for a repo whose changeset files yield no bump for its
- * package. It takes no bump from them: it publishes only as the auto-generated
- * change a dependency update requires, and otherwise not at all.
+ * Words the warning for a repo whose changeset files yield no bump for its package.
  *
  * @param publishes - whether the settled plan has a version change for the repo
  */
@@ -512,15 +507,9 @@ interface PlanVerboseDataOptions {
 	dev_cycle_count: number;
 }
 
-/**
- * Assembles the verbose diagnostics: propagation chains from the breaking
- * cascades and a summary of the dependency graph, beside the changeset
- * details the pass collected.
- */
 const plan_verbose_data = (options: PlanVerboseDataOptions): VerboseData => {
 	const { graph, version_changes, dependency_updates, breaking_cascades } = options;
 
-	// Each breaking source with its direct dependents, from breaking_cascades
 	const propagations: Array<VerbosePropagation> = [];
 	for (const [source, affected] of breaking_cascades) {
 		const dependents: VerbosePropagation['dependents'] = [];

@@ -338,8 +338,9 @@ left to the user:
   (`NpmOperations.view_version`) — plans from that, and derives the step
   (`to_release_state`): the dependents of **released** dependencies (nothing
   left to publish, version on the registry) get their ranges rewritten and,
-  when they republish, their auto-changeset, one commit each (`--wetrun`); the
-  plan's first wave, less any held, is named to publish.
+  when they republish and a prod/peer range moved, their auto-changeset, one
+  commit each (`--wetrun`); the plan's first wave, less any held, is named to
+  publish.
 - **Publish** is the user's: `gro publish` in each repo named, inside one npm
   2FA window. The next step sees the versions on the registry and goes on.
 
@@ -549,7 +550,7 @@ since that changeset can't be published.
 - `npm_registry.ts` - Registry waits with retry (`NpmRegistryDeps` injects npm,
   the sleep, and the clock) and `RegistryVersion`
 - `dependency_updater.ts` - One dependent's `package.json` rewrite and commit,
-  with its auto-changeset when it republishes
+  with its auto-changeset when it republishes and a prod/peer range moved
 - `repo_readiness.ts` - The readiness predicates the step's holds and the
   diagnostics' block read
 - `operations.ts` - Dependency injection interfaces for testability;
@@ -658,7 +659,7 @@ gro task src/tasks/gitops_release.task.ts               # preview a step: the re
 gro task src/tasks/gitops_release.task.ts --wetrun      # step: commit the rewrites, name the wave to publish
 gro task src/tasks/gitops_release.task.ts --wetrun --wait # first wait for versions awaiting the registry, then step
 gro task src/tasks/gitops_release.task.ts --wetrun --wait --max_wait 1200000 # wait timeout in ms (default 600000, 10 minutes)
-gro task src/tasks/gitops_release.task.ts --range_strategy gte # prefix for a rewritten range that has none: exact, caret (default), tilde, gte; an existing prefix is kept
+gro task src/tasks/gitops_release.task.ts --range_strategy gte # prefix for a rewritten range that has none, `*` aside: exact, caret (default), tilde, gte; an existing prefix is kept
 
 # Output formats (analyze, plan)
 gro task src/tasks/gitops_analyze.task.ts --format json --outfile analysis.json

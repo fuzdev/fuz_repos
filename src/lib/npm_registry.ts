@@ -49,7 +49,6 @@ export interface NpmRegistryDeps {
 	 * the version not being there.
 	 */
 	run_npm: (args: Array<string>) => Promise<string>;
-	/** Sleeps for `ms` milliseconds. */
 	wait: (ms: number) => Promise<void>;
 	/** The current time in milliseconds, as `Date.now`. */
 	now: () => number;

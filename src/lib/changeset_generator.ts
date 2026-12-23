@@ -1,6 +1,6 @@
 /**
- * The changesets a release writes for packages that republish because their dependencies updated.
- * `changeset_reader.ts` parses changesets in general.
+ * The changeset a release writes for a package that republishes with prod/peer dependency updates,
+ * beside any changesets of its own. `changeset_reader.ts` parses changesets in general.
  *
  * @module
  */
@@ -40,7 +40,7 @@ export const DEPENDENCY_UPDATES_CHANGESET_FILENAME = 'dependency-updates.md';
  * one, `updates` are merged into it (`merge_dependency_updates`), and the bump is recomputed over
  * the merged list, never below the file's own.
  *
- * @returns the changeset's path
+ * @returns the changeset's path, `repo.repo_dir` included
  * @throws Error if a file at that name isn't an auto-generated dependency changeset, or on fs
  * failure
  */
@@ -96,7 +96,7 @@ export const write_dependency_updates_changeset = async (
 
 /**
  * Merges new dependency changes into existing ones, in order: a dependency in
- * both keeps its first `from_version`, takes the later `to_version`, the larger
+ * both keeps its first `from_version`, takes the update's `to_version`, the larger
  * bump, and is breaking if either change was.
  */
 export const merge_dependency_updates = (

@@ -25,7 +25,7 @@ export const normalize_version_for_comparison = (version: string): string => {
 	// Handle wildcards
 	if (is_wildcard(version)) return version;
 
-	// Handle >= ranges - extract just the version number
+	// npm allows a space after the operator
 	if (version.startsWith('>=')) {
 		return version.substring(2).trim();
 	}
@@ -45,11 +45,8 @@ export const normalize_version_for_comparison = (version: string): string => {
  *
  * @example
  * ```ts
- * needs_update('^0.54.0', '0.55.0') // true
- * ```
- * @example
- * ```ts
- * needs_update('>=0.56.0', '0.55.0') // false
+ * needs_update('^0.54.0', '0.55.0') // => true
+ * needs_update('>=0.56.0', '0.55.0') // => false
  * ```
  */
 export const needs_update = (current: string, new_version: string): boolean => {
@@ -89,7 +86,7 @@ export const compare_versions = (a: string, b: string): number | null => {
  *
  * @example
  * ```ts
- * to_range_update_bump('^0.54.0', '0.55.1') // {bump_type: 'minor', breaking: true}
+ * to_range_update_bump('^0.54.0', '0.55.1') // => {bump_type: 'minor', breaking: true}
  * ```
  * @returns the bump, or `null` when `new_version` or the range's base isn't `x.y.z` (a wildcard, a
  * compound range)
@@ -123,13 +120,12 @@ export const get_update_prefix = (
 		return existing_prefix;
 	}
 
-	// Use default strategy
 	return default_strategy;
 };
 
 /**
- * How a rewritten range is prefixed when the current one is a bare version. An existing prefix is
- * kept, and a wildcard takes `^` whatever the strategy.
+ * How a rewritten range is prefixed when the current one has no leading operator, as in `1.2.3` or
+ * `1.x`. An existing prefix is kept, and a wildcard (`*`) takes `^` whatever the strategy.
  */
 export type VersionStrategy = 'exact' | 'caret' | 'tilde' | 'gte';
 
@@ -138,15 +134,14 @@ export const to_version_strategy_prefix = (strategy: VersionStrategy): '' | '^' 
 
 /**
  * The range a dependency entry is rewritten to when `version` publishes, prefixed as
- * `get_update_prefix` says. The release step writes it and the plan shows it, which agree when both
- * use one strategy.
+ * `get_update_prefix` says.
  *
  * Only the prefix is kept: a compound range loses the rest, `>=1.0.0 <2` becoming `>=1.1.0` for
  * `1.1.0`.
  *
  * @example
  * ```ts
- * to_updated_range('>=0.78.0', '0.79.0') // '>=0.79.0'
+ * to_updated_range('>=0.78.0', '0.79.0') // => '>=0.79.0'
  * ```
  */
 export const to_updated_range = (
@@ -182,10 +177,8 @@ export const required_bump_for_dependency_update = (
 	const [major] = current_version.split('.').map(Number);
 	const is_pre_1_0 = major === 0;
 	if (has_breaking_deps) {
-		// Breaking changes propagate: pre-1.0 uses minor, 1.0+ uses major
 		return is_pre_1_0 ? 'minor' : 'major';
 	}
-	// Non-breaking dependency updates only need a patch
 	return 'patch';
 };
 

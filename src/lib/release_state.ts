@@ -30,7 +30,10 @@ export interface ReleaseRewrite {
 	/** The dependent's package name. */
 	name: string;
 	updates: Array<DependencyUpdate>;
-	/** Whether the dependent republishes, so its prod/peer updates go in its auto-changeset. */
+	/**
+	 * Whether the dependent republishes and `updates` has prod/peer ones, which then go in its
+	 * auto-changeset.
+	 */
 	changeset: boolean;
 }
 

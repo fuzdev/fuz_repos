@@ -40,13 +40,12 @@ export interface DependencyGraphJson {
 export interface DependencyNode {
 	name: string;
 	version: string;
-	/** Every dependency by name, packages outside the graph included. */
+	/** The prod, peer, and dev dependencies by name, packages outside the graph included. */
 	dependencies: Map<string, DependencySpec>;
 	/** The packages in the graph that depend on this one, for dev or otherwise. */
 	dependents: Set<string>;
 }
 
-/** Cycles and wildcard dependencies found by `DependencyGraph.analyze`. */
 export interface DependencyAnalysis {
 	production_cycles: Array<Array<string>>;
 	dev_cycles: Array<Array<string>>;
@@ -169,10 +168,7 @@ export class DependencyGraph {
 		return { production_cycles, dev_cycles };
 	}
 
-	/**
-	 * The graph's cycles by type (`detect_cycles_by_type`) and its wildcard (`*`) ranges. Doesn't
-	 * throw on a cycle.
-	 */
+	/** The graph's cycles by type (`detect_cycles_by_type`) and its wildcard (`*`) ranges. */
 	analyze(): DependencyAnalysis {
 		const { production_cycles, dev_cycles } = this.detect_cycles_by_type();
 		const wildcard_deps: DependencyAnalysis['wildcard_deps'] = [];
@@ -260,10 +256,9 @@ export class DependencyGraph {
  * parallel. Within a level, names follow `rank` when given (config order, say),
  * else `order`.
  *
- * @param order - every name to group, dependencies before dependents (a topological order)
- * @param get_dependencies - the names one name depends on
+ * @param order - names with dependencies before dependents (a topological order)
  * @param names - the names to group, a subset of `order`; defaults to all of it
- * @param rank - each name's position within its level; names it lacks go last
+ * @param rank - a sort key for each name, lowest first within a level; names it lacks go last
  * @returns the levels, shallowest first, with no empty level
  */
 export const group_into_levels = (

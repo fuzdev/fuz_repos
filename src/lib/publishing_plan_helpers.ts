@@ -8,7 +8,6 @@ import type { LocalRepo } from './local_repo.ts';
 import { needs_update, to_range_update_bump } from './version_utils.ts';
 import type { DependencyUpdate, VersionChange } from './publishing_plan.ts';
 
-/** A `package.json` dependency section. */
 export type DependencySection = DependencyUpdate['type'];
 
 /** The dependency sections whose ranges a release updates, in the order updates are listed. */
@@ -31,12 +30,8 @@ const to_section_dependencies = (
 /**
  * The updates one package's dependency ranges need so each names its
  * dependency's version after the release. A range already naming it, or staged
- * ahead of it, needs none (`needs_update`).
- *
- * An update is breaking when the move from the range's base version is
- * (`to_range_update_bump`), so a range lagging its dependency's last release
- * counts what it skips. When the base or the new version isn't `x.y.z`, it takes
- * the breaking flag of the dependency's own change, or `false` when it has none.
+ * ahead of it, needs none (`needs_update`). `DependencyUpdate.breaking` says when
+ * one is breaking.
  *
  * @param repo - the dependent package
  * @param targets - package versions after the release, by name: the predicted one when it

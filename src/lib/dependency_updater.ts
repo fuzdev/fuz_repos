@@ -12,7 +12,7 @@ import type { GitOperations, FsOperations, NpmOperations } from './operations.ts
 
 export interface UpdatePackageJsonOptions {
 	/**
-	 * The prefix for a range that has none.
+	 * The prefix for a range that has none, `*` aside (`VersionStrategy`).
 	 * @default 'caret'
 	 */
 	strategy?: VersionStrategy;
@@ -41,9 +41,9 @@ const to_json_indent = (content: string): string => /^([ \t]+)\S/m.exec(content)
  * `package-lock.json`, when it has one, is brought in line in the same commit, along with its
  * auto-changeset under `UpdatePackageJsonOptions.changeset`. The commit holds those files alone.
  *
- * Each updated name moves in every section that lists it, so a package that is both a peer and a
- * dev dependency moves in one commit. A range that `needs_update` leaves alone stays, and when all
- * of them do, nothing is written.
+ * Each updated name moves in each of the prod, peer, and dev sections that lists it, so a package
+ * that is both a peer and a dev dependency moves in one commit. A range that `needs_update` leaves
+ * alone stays, and when all of them do, nothing is written.
  *
  * When the lockfile update fails, `package.json` is restored. Any other failure leaves what was
  * already written, some of it maybe staged.
@@ -91,8 +91,6 @@ export const update_package_json = async (
 	}
 
 	if (moved.size === 0) {
-		// a republishing dependent always has a range to move: the plan read this file and saw
-		// it behind, so an unchanged one means it changed since — fail rather than skip its changeset
 		if (changeset) {
 			throw new Error(
 				`${repo.package_json.name}'s package.json already names every updated version, so it ` +

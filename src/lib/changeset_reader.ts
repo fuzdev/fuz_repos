@@ -83,7 +83,7 @@ export const parse_changeset_content = (
  * Opens a repo's `.changeset/` and lists its changeset files, sorted, leaving out `README.md`.
  *
  * @returns the directory and its changesets' names, or `null` when the repo has no `.changeset/`
- * @throws `FsError` - if the directory can't be opened or listed
+ * @throws `FsError` - gro's, if the directory can't be opened or listed
  */
 const open_changesets = async (
 	fs_paths: Pick<FsPaths, 'open_dir_path'>,
@@ -102,7 +102,7 @@ const open_changesets = async (
  * Reads a repo's changesets, warning on and leaving out each whose format is invalid.
  *
  * @returns the changesets, none when the repo has no `.changeset/`
- * @throws `FsError` - if the directory or a changeset can't be read
+ * @throws `FsError` - gro's, if the directory or a changeset can't be read
  */
 export const read_changesets = async (
 	fs_paths: Pick<FsPaths, 'open_dir_path'>,
@@ -145,9 +145,9 @@ export const determine_bump_from_changesets = (
 
 /**
  * Whether a repo has any changeset files, `README.md` aside. A file counts even when it doesn't
- * parse or names another package.
+ * parse or names another package. `false` when the repo has no `.changeset/`.
  *
- * @throws `FsError` - if the directory can't be opened or listed
+ * @throws `FsError` - gro's, if the directory can't be opened or listed
  */
 export const has_changesets = async (
 	fs_paths: Pick<FsPaths, 'open_dir_path'>,
@@ -162,7 +162,7 @@ export const has_changesets = async (
  * repo with no version counts as `0.0.0`.
  *
  * @returns `null` when none of the changesets that parse names the repo's package
- * @throws `FsError` - if the directory or a changeset can't be read
+ * @throws `FsError` - gro's, if the directory or a changeset can't be read
  * @throws Error if there's a bump and the current version isn't `x.y.z`
  */
 export const predict_next_version = async (

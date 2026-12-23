@@ -13,6 +13,7 @@ import { is_fs_error } from '@fuzdev/gro/fs_error.ts';
 import type { FsPaths } from '@fuzdev/gro/fs_paths.ts';
 import type { SpawnCallOptions, SpawnProgram, SpawnProgramOptions } from '@fuzdev/gro/spawn.ts';
 import { wait } from '@fuzdev/fuz_util/async.ts';
+import type { Result } from '@fuzdev/fuz_util/result.ts';
 
 import { has_changesets, read_changesets, predict_next_version } from './changeset_reader.ts';
 import { wait_for_package, type NpmRegistryDeps } from './npm_registry.ts';
@@ -155,13 +156,7 @@ export const create_repos_operations = (repos: SpawnProgram | null): ReposOperat
 	}
 });
 
-/**
- * The npm operations over an `npm` program.
- *
- * `view_version` reads any E404 from npm as `unknown`. npm 11.18 and 12.2 answer E404 for a missing
- * version of a published package too, so there a failed publish reads as `unknown`, and the plan
- * can file the package under `PublishingPlan.never_published`.
- */
+/** The npm operations over an `npm` program. */
 export const create_npm_operations = ({
 	npm,
 	fs_paths
@@ -171,32 +166,47 @@ export const create_npm_operations = ({
 		wait,
 		now: () => Date.now()
 	};
+	/**
+	 * One field of `npm view`: empty when npm says the package lacks the version, and `null` on any
+	 * other E404. Fails when npm can't answer.
+	 */
+	const view_field = async (
+		spec: string,
+		field: string
+	): Promise<Result<{ value: string | null }, { message: string }>> => {
+		const spawned = await npm.out(['view', spec, field, '--no-json']);
+		if (spawn_result_is_ok(spawned)) return { ok: true, value: spawned.stdout.trim() };
+		// the package is there without the version, whatever its tags say
+		if (spawned.stderr.includes('No match found for version')) return { ok: true, value: '' };
+		if (spawned.stderr.includes('E404')) return { ok: true, value: null };
+		const stderr = spawned.stderr.trim();
+		return {
+			ok: false,
+			message:
+				`\`npm view ${spec}\` failed (${to_spawn_result_message(spawned)})` +
+				(stderr ? `: ${stderr.split('\n', 1)[0]}` : '')
+		};
+	};
 	return {
 		view_version: async (options) => {
 			const { pkg, version } = options;
 			try {
-				const spawned = await npm.out(['view', `${pkg}@${version}`, 'version']);
-				if (spawn_result_is_ok(spawned)) {
-					// where a missing version isn't an E404, it prints nothing
-					const listed = spawned.stdout.trim() === version;
-					return { ok: true, value: listed ? 'listed' : 'unlisted' };
-				}
-				// the registry has no such package or, with some npm versions, no such version of it
-				if (spawned.stderr.includes('E404')) return { ok: true, value: 'unknown' };
-				const stderr = spawned.stderr.trim();
-				return {
-					ok: false,
-					message:
-						`\`npm view ${pkg}@${version}\` failed (${to_spawn_result_message(spawned)})` +
-						(stderr ? `: ${stderr.split('\n', 1)[0]}` : '')
-				};
+				const viewed = await view_field(`${pkg}@${version}`, 'version');
+				if (!viewed.ok) return viewed;
+				if (viewed.value === version) return { ok: true, value: 'listed' };
+				if (viewed.value !== null) return { ok: true, value: 'unlisted' };
+				// the E404 doesn't say that only the version is missing, so ask for the package. `latest`
+				// is explicit because npm's config can name another default tag, which it may lack.
+				const known = await view_field(`${pkg}@latest`, 'name');
+				if (!known.ok) return known;
+				return { ok: true, value: known.value === null ? 'unknown' : 'unlisted' };
 			} catch (error) {
 				return { ok: false, message: format_error_detail(error) };
 			}
 		},
 
 		wait_for_package: async (options) => {
-			const { pkg, version, wait_options, log } = options;
+			const { pkg, version, wait_options, log = wait_options?.log } = options;
 			try {
 				await wait_for_package(pkg, version, { ...wait_options, log }, registry_deps);
 				return { ok: true };
@@ -207,8 +217,9 @@ export const create_npm_operations = ({
 
 		update_lockfile: async (options) => {
 			try {
+				// without `--ignore-scripts`, npm runs the package's own install and `prepare` scripts
 				const spawned = await npm.out(
-					['install', '--package-lock-only', '--no-audit', '--no-fund'],
+					['install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund'],
 					await to_call_options(fs_paths, options.cwd)
 				);
 				if (spawn_result_is_ok(spawned)) return { ok: true };

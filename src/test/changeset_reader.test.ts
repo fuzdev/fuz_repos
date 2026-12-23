@@ -198,6 +198,35 @@ Mixed quote styles.`;
 			assert.strictEqual(result?.summary, '');
 		});
 
+		test('reads a bump with a comment after it', () => {
+			const content = `---
+"package-a": minor # a new option
+'package-b': patch	# a fix
+---
+
+Commented bumps.`;
+
+			const result = parse_changeset_content(content);
+
+			assert.deepEqual(result?.packages, [
+				{ name: 'package-a', bump_type: 'minor' },
+				{ name: 'package-b', bump_type: 'patch' }
+			]);
+		});
+
+		test('handles a file that ends at the closing delimiter', () => {
+			assert.deepEqual(parse_changeset_content('---\n"package-name": patch\n---'), {
+				filename: 'changeset.md',
+				packages: [{ name: 'package-name', bump_type: 'patch' }],
+				summary: ''
+			});
+		});
+
+		test('needs the closing delimiter alone on its line', () => {
+			assert.strictEqual(parse_changeset_content('---\n"package-name": patch\n----'), null);
+			assert.strictEqual(parse_changeset_content('---\n"package-name": patch\n--- fix'), null);
+		});
+
 		test('ignores malformed frontmatter lines', () => {
 			const content = `---
 "valid-package": patch

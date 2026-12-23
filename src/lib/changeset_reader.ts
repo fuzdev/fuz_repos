@@ -32,8 +32,9 @@ export interface ChangesetInfo {
  * Summary of changes
  * ```
  *
- * Package names must be quoted, though the YAML of a changeset doesn't require it. A frontmatter
- * line in any other form is skipped, one with a `none` bump included.
+ * Package names must be quoted, though the YAML of a changeset doesn't require it. A YAML comment
+ * can follow the bump. A frontmatter line in any other form is skipped, one with a `none` bump
+ * included.
  *
  * @param filename - becomes the result's `filename`
  * @returns `null` when no line names a package, or the `---` markers aren't there as shown
@@ -43,21 +44,21 @@ export const parse_changeset_content = (
 	filename = 'changeset.md'
 ): ChangesetInfo | null => {
 	// Match frontmatter between --- markers
-	const frontmatter_match = /^---\s*\n([\s\S]*?)\n---\s*\n([\s\S]*)/.exec(content);
+	const frontmatter_match = /^---\s*\n([\s\S]*?)\n---\s*(?:\n([\s\S]*)|$)/.exec(content);
 	if (!frontmatter_match) {
 		return null;
 	}
 
 	const frontmatter = frontmatter_match[1]!;
-	const summary = frontmatter_match[2]!.trim();
+	const summary = frontmatter_match[2]?.trim() ?? ''; // the file can end at the closing marker
 
 	// Parse package entries
 	const packages: Array<{ name: string; bump_type: BumpType }> = [];
 
 	// Match lines like: "package-name": patch
 	// or: '@scope/package': minor
-	// Allow leading whitespace
-	const package_regex = /^\s*["']([^"']+)["']\s*:\s*(major|minor|patch)\s*$/gm;
+	// Allow leading whitespace, and a YAML comment after the bump
+	const package_regex = /^\s*["']([^"']+)["']\s*:\s*(major|minor|patch)(?:[ \t]+#.*)?\s*$/gm;
 	let match;
 
 	while ((match = package_regex.exec(frontmatter)) !== null) {

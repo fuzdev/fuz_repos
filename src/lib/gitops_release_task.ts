@@ -166,7 +166,8 @@ export const run_gitops_release = async (
 	const { registry, wetrun, wait, max_wait, range_strategy } = args;
 
 	let observed = await observe(args, log, deps);
-	if (wait && observed.plan.awaiting_registry.length > 0) {
+	// plan errors come from the repos' own files, so waiting can't clear one
+	if (wait && observed.plan.errors.length === 0 && observed.plan.awaiting_registry.length > 0) {
 		await wait_for_registry(observed.plan, max_wait, log, deps.npm_ops);
 		observed = await observe(args, log, deps);
 	}
@@ -404,7 +405,7 @@ const wait_for_registry = async (
 			result: await npm_ops.wait_for_package({
 				pkg: name,
 				version,
-				wait_options: { timeout: max_wait },
+				wait_options: { timeout: max_wait, max_attempts: Infinity },
 				log
 			})
 		}))

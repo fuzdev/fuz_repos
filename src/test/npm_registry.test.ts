@@ -53,7 +53,7 @@ describe('check_package_available', () => {
 		const registry = create_fake_registry(() => '1.2.3');
 		const result = await check_package_available('test-pkg', '1.2.3', {}, registry.deps);
 		assert.strictEqual(result, true);
-		assert.deepEqual(registry.npm_calls, [['view', 'test-pkg@1.2.3', 'version']]);
+		assert.deepEqual(registry.npm_calls, [['view', 'test-pkg@1.2.3', 'version', '--no-json']]);
 	});
 
 	test('returns false when version does not match', async () => {
@@ -99,7 +99,9 @@ describe('check_package_available', () => {
 	test('handles scoped package names', async () => {
 		const registry = create_fake_registry(() => '2.0.0');
 		await check_package_available('@scope/package', '2.0.0', {}, registry.deps);
-		assert.deepEqual(registry.npm_calls, [['view', '@scope/package@2.0.0', 'version']]);
+		assert.deepEqual(registry.npm_calls, [
+			['view', '@scope/package@2.0.0', 'version', '--no-json']
+		]);
 	});
 
 	test('handles prerelease versions', async () => {
@@ -212,6 +214,16 @@ describe('wait_for_package', () => {
 		assert.include(progress_logs[1] as string, 'attempt 10/30');
 	});
 
+	test('logs progress without a total when the attempts are unlimited', async () => {
+		const log = create_mock_logger();
+		const registry = available_from(6);
+		const options: WaitOptions = { max_attempts: Infinity, initial_delay: 10, log };
+
+		await wait_for_package('test-pkg', '1.0.0', options, registry.deps);
+
+		assert.include(log.info_calls[0] as string, '(attempt 5)');
+	});
+
 	test('logs success message when package becomes available', async () => {
 		const log = create_mock_logger();
 		const registry = available_from(1);
@@ -239,6 +251,6 @@ describe('wait_for_package', () => {
 
 		await wait_for_package(long_name, '1.0.0', {}, registry.deps);
 
-		assert.deepEqual(registry.npm_calls, [['view', `${long_name}@1.0.0`, 'version']]);
+		assert.deepEqual(registry.npm_calls, [['view', `${long_name}@1.0.0`, 'version', '--no-json']]);
 	});
 });

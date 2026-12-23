@@ -74,8 +74,8 @@ Each package lands in one state per step:
 | --- | --- | --- |
 | released | nothing to publish; the registry shows its current version | rewrites dependents still trailing it |
 | pending | changesets, or a dependency forces a bump | publishes in its wave |
-| awaiting the registry | its current version isn't on the registry yet, with no changesets: still propagating, or a publish that failed — a first publish too, when another configured package depends on it for prod or peer (npm answers E404 until it shows) | holds its dependents; `--wait` waits |
-| never published | npm answers E404 for its current version (never published or, with npm 11.18 and 12.2, a publish that failed or is propagating), it has no changesets, and nothing configured depends on it for prod or peer | an update-only leaf like a private package: its own ranges move, and no range moves for it — mark it `private` if it never will publish |
+| awaiting the registry | its current version isn't on the registry yet, with no bump from its changesets: still propagating, or a publish that failed — a first publish too, when another configured package depends on it for prod or peer (npm answers E404 until it shows) | holds its dependents; `--wait` waits |
+| never published | the registry doesn't show the package at all, it has no bump from its changesets, and nothing configured depends on it for prod or peer | an update-only leaf like a private package: its own ranges move, and no range moves for it — mark it `private` if it never will publish |
 
 The step holds a rewrite or a publish in a repo that isn't ready (see
 [Readiness](#readiness)), naming why, along with what depends on it, and
@@ -139,7 +139,8 @@ Packages can publish in four distinct scenarios:
 A package with changeset files that yield no bump for it — none parses, or
 none that parses names it — takes no bump from them — it publishes only as an
 auto-generated change if a dependency update requires one — and the plan warns,
-naming the repo and why.
+naming the repo and why. The release step checks its current version on the
+registry as if it had no changesets.
 
 ### Dependency Update Behavior
 

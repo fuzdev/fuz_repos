@@ -134,7 +134,7 @@ export interface NpmOperations {
 
 	/**
 	 * Waits until the registry shows `pkg@version`, polling as `wait_options` says. Fails when the
-	 * timeout or the attempts run out. An outage reads as not there yet. Logs to `log`, not
+	 * timeout or the attempts run out. An outage reads as not there yet. Logs to `log`, else to
 	 * `wait_options.log`.
 	 */
 	wait_for_package: (options: {
@@ -147,8 +147,7 @@ export interface NpmOperations {
 	/**
 	 * Brings the lockfile in `cwd` in line with its `package.json`
 	 * (`npm install --package-lock-only`), creating it if missing and leaving `node_modules` alone.
-	 * Dependencies' install scripts don't run, but npm does run the install and `prepare` scripts
-	 * of the `package.json` itself, unless its config sets `ignore-scripts`.
+	 * No install or `prepare` script runs, the package's own included.
 	 */
 	update_lockfile: (options: { cwd: string }) => Promise<Result<object, { message: string }>>;
 }

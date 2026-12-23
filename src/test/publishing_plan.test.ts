@@ -6,6 +6,7 @@ import { log_publishing_plan } from '#lib/publishing_plan_logging.ts';
 import type { ChangesetOperations } from '#lib/operations.ts';
 import { parse_changeset_content } from '#lib/changeset_reader.ts';
 import type { RegistryVersion } from '#lib/npm_registry.ts';
+import { to_release_state } from '#lib/release_state.ts';
 import { create_mock_repo, create_stream_log } from './test_helpers.ts';
 
 test('detects breaking change cascades', async () => {
@@ -335,6 +336,61 @@ test('a current version the registry lacks, with no changesets, is awaiting the 
 		(await generate_publishing_plan(repos, { ops: mock_ops })).awaiting_registry,
 		[]
 	);
+});
+
+test('a prerelease dependent that must take an auto bump is a plan error', async () => {
+	const repos: Array<LocalRepo> = [
+		create_mock_repo({ name: 'lib', version: '1.0.0' }),
+		create_mock_repo({ name: 'app', version: '1.0.0-beta.1', deps: { lib: '^1.0.0' } }),
+		create_mock_repo({ name: 'own', version: '1.0.0-beta.1', deps: { lib: '^1.0.0' } })
+	];
+	// `own` has a changeset too, whose prediction fails the same way, and is reported once
+	const ops: ChangesetOperations = {
+		has_changesets: async ({ repo }) => ({ ok: true, value: repo.package_json.name !== 'app' }),
+		read_changesets: async () => ({ ok: true, value: [] }),
+		predict_next_version: async ({ repo }) =>
+			repo.package_json.name === 'lib'
+				? { ok: true, version: '1.1.0', bump_type: 'minor' as const }
+				: { ok: false, message: 'Invalid version format: 1.0.0-beta.1' }
+	};
+
+	const plan = await generate_publishing_plan(repos, { ops });
+
+	assert.deepEqual(plan.errors.toSorted(), [
+		'Failed to predict version for app: Invalid version format: 1.0.0-beta.1',
+		'Failed to predict version for own: Invalid version format: 1.0.0-beta.1'
+	]);
+	assert.deepEqual(
+		plan.version_changes.map((vc) => vc.package_name),
+		['lib']
+	);
+});
+
+test('changesets that give no bump leave a version the registry lacks awaiting it', async () => {
+	const repos: Array<LocalRepo> = [
+		create_mock_repo({ name: 'lib', version: '1.1.0' }),
+		create_mock_repo({ name: 'app', version: '1.0.0', deps: { lib: '^1.0.0' } }),
+		create_mock_repo({ name: 'site', version: '1.0.0', deps: { lib: '^1.0.0' } })
+	];
+	// lib and site each have a changeset file that names another package
+	const ops: ChangesetOperations = {
+		has_changesets: async ({ repo }) => ({ ok: true, value: repo.package_json.name !== 'app' }),
+		read_changesets: async () => ({ ok: true, value: [] }),
+		predict_next_version: async () => null
+	};
+	const registry = new Map<string, RegistryVersion>([
+		['lib', 'unlisted'],
+		['app', 'listed'],
+		['site', 'unknown']
+	]);
+
+	const plan = await generate_publishing_plan(repos, { ops, registry });
+
+	assert.deepEqual(plan.awaiting_registry, [{ name: 'lib', version: '1.1.0' }]);
+	assert.deepEqual(plan.never_published, ['site']);
+	const state = to_release_state({ plan, repos, not_ready: new Map() });
+	assert.deepEqual(state.rewrites, []);
+	assert.deepEqual(state.publish_now, []);
 });
 
 test('excludes non-npm (cargo) repos from the plan', async () => {

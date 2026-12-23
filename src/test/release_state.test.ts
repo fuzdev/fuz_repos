@@ -155,7 +155,7 @@ describe('to_release_state', () => {
 		assert.strictEqual(state.done, true);
 	});
 
-	test('a package the registry has never seen that others depend on is awaiting, not an app', async () => {
+	test('a package the registry does not show that others depend on is awaiting, not an app', async () => {
 		// `new` was just published for the first time: npm answers E404 until it shows
 		const { plan, state } = await plan_state(
 			[

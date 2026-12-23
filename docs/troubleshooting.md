@@ -130,9 +130,8 @@ error. npm's own config (`.npmrc`, `npm_config_registry`) picks the registry.
 
 ### "Awaiting the registry"
 
-A package whose current version the registry doesn't show, and that another
-configured package depends on for prod or peer, with no changesets left:
-either `gro publish` put it out moments ago and it's still propagating (npm's CDN can take minutes), or the publish never finished. The
+A published package whose current version the registry doesn't show, with no
+bump from its changesets: either `gro publish` put it out moments ago and it's still propagating (npm's CDN can take minutes), or the publish never finished. The
 step holds its dependents — their ranges and publishes — until it shows.
 Rerun later, or pass `--wait` to poll for it (`--max_wait`, in ms, 10 minutes
 by default).
@@ -140,28 +139,31 @@ by default).
 If it never shows, the version wasn't published: `gro publish` bumped it but
 failed before or during `changeset publish`. Check that repo's `git status`
 and `git log`, and recover it as [below](#after-a-failed-gro-publish).
+If it never will publish, mark it `"private": true`.
 
 ### "never published, with nothing to publish"
 
-The registry has never seen the package, it has no changesets, and no
-configured package depends on it for prod or peer — an app or site that never
-publishes, most likely. It's an update-only leaf, like a private package: its
-own ranges move without an auto-bump, no range moves for it, and it doesn't
-hold the release. npm 11.18 and 12.2 answer the same for a published package
-whose new version isn't out, so check that its last `gro publish` finished.
+The registry doesn't show the package at all, it has no bump from its
+changesets, and no configured package depends on it for prod or peer — an app
+or site that never publishes, most likely. It's an update-only leaf, like a
+private package: its own ranges move without an auto-bump, no range moves for
+it, and it doesn't hold the release. A first publish that failed or hasn't shown yet reads the
+same, and so does a restricted package npm isn't logged in to read, so check
+that its last `gro publish` finished.
 Mark it `"private": true` if it never will publish; add a changeset to publish
 it for the first time.
 
-A package the registry has never seen that something depends on for prod or
-peer is listed as awaiting the registry instead: npm answers a first publish
+A package the registry doesn't show at all that something depends on for prod
+or peer is listed as awaiting the registry instead: npm answers a first publish
 with E404 until it propagates, so step again in a few minutes or pass
-`--wait`. If it never shows, it was never published — publish it, or drop
-the dependency on it.
+`--wait`. If it never shows, it was never published, or it's restricted and npm
+isn't logged in to read it — publish it, log in, or drop the dependency on it.
 
 ### "the plan has errors, so nothing was changed"
 
 The plan couldn't be fully computed — a production dependency cycle, a
-changeset that couldn't be read or predicted — so the step writes nothing.
+changeset that couldn't be read or predicted, a package to bump whose version
+isn't `x.y.z` — so the step writes nothing.
 Each error is listed; fix them and step again.
 
 ### "… rewrite(s) failed, the rest were committed"

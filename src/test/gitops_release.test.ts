@@ -11,6 +11,7 @@ import {
 } from '#lib/gitops_release_task.ts';
 import { parse_changeset_content } from '#lib/changeset_reader.ts';
 import type { LocalRepo } from '#lib/local_repo.ts';
+import { wait_for_package as wait_for_package_real } from '#lib/npm_registry.ts';
 import type { ChangesetOperations, FsOperations } from '#lib/operations.ts';
 import type { ReposEntryStatus } from '#lib/repos_status.ts';
 import { calculate_next_version, compare_bump_types, type BumpType } from '#lib/version_utils.ts';
@@ -291,6 +292,68 @@ describe('run_gitops_release', () => {
 		const step = await world.step({ wait: true });
 		assert.deepEqual(step.plan.awaiting_registry, []);
 		assert.deepEqual(step.rewritten.sort(), ['docs', 'ui']);
+	});
+
+	test('--wait fails at once on a plan error, which waiting can not clear', async () => {
+		// `app` must take a bump, which a prerelease version can't, while `lib` is propagating
+		const prerelease = create_world(
+			[
+				{ name: 'lib', version: '0.1.0' },
+				{ name: 'core', version: '0.2.0' },
+				{ name: 'app', version: '1.0.0-beta.1', dependencies: { core: '^0.1.0' } }
+			],
+			{ lib: 'minor' }
+		);
+		prerelease.publish('lib', false);
+		// `lib` has a changeset that can't be read, and its version isn't out
+		const unreadable = create_world([{ name: 'lib', version: '0.1.0' }], { lib: 'minor' });
+		unreadable.registry.clear();
+		unreadable.registry.add('lib@0.0.9');
+		unreadable.deps.changeset_ops.predict_next_version = async () => ({
+			ok: false,
+			message: 'unreadable'
+		});
+
+		for (const { deps, step } of [prerelease, unreadable]) {
+			const waited: Array<string> = [];
+			deps.npm_ops.wait_for_package = async ({ pkg }) => {
+				waited.push(pkg);
+				return { ok: false, message: 'timed out' };
+			};
+			await assert_rejects(() => step({ wait: true }), /the plan has errors/);
+			assert.deepEqual(waited, []);
+		}
+	});
+
+	test('--max_wait is the only limit on the wait, however many polls it takes', async () => {
+		const world = create_world([{ name: 'core', version: '0.1.0' }], { core: 'minor' });
+		const version = world.publish('core', false);
+		// the version shows after 50 minutes on a fake clock
+		let clock = 0;
+		const run_npm = async (): Promise<string> => {
+			if (clock < 50 * 60_000) return '';
+			world.registry.add(`core@${version}`);
+			return version;
+		};
+		world.deps.npm_ops.wait_for_package = async ({ pkg, version, wait_options }) => {
+			try {
+				await wait_for_package_real(pkg, version, wait_options ?? {}, {
+					run_npm,
+					wait: async (ms) => {
+						clock += ms;
+					},
+					now: () => clock
+				});
+				return { ok: true };
+			} catch (error) {
+				return { ok: false, message: String(error) };
+			}
+		};
+
+		const step = await world.step({ wait: true, max_wait: 60 * 60_000 });
+
+		assert.deepEqual(step.plan.awaiting_registry, []);
+		assert.strictEqual(step.state.done, true);
 	});
 
 	test('picks up a cascade stopped after a publish, rewriting the dependents it missed', async () => {

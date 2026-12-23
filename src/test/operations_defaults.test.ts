@@ -1,6 +1,7 @@
 import { assert, describe, test } from 'vitest';
 import { fs } from '@fuzdev/gro/fs.ts';
 import { create_fs_paths } from '@fuzdev/gro/fs_paths.ts';
+import { create_mock_logger } from '@fuzdev/fuz_util/testing.ts';
 import type { SpawnOutput, SpawnProgram } from '@fuzdev/gro/spawn.ts';
 
 import {
@@ -16,14 +17,19 @@ const fail_on_call = (): never => {
 	throw Error('unexpected spawn');
 };
 
-/**
- * A program that answers every `out` with `output` and records its args.
- */
-const create_fake_program = (output: {
+interface FakeOutput {
 	code: number;
 	stdout?: string;
 	stderr?: string;
-}): { program: SpawnProgram; calls: Array<ReadonlyArray<string>> } => {
+}
+
+/**
+ * A program that answers every `out` with `output`, or with what it returns for the args, and
+ * records its args.
+ */
+const create_fake_program = (
+	output: FakeOutput | ((args: ReadonlyArray<string>) => FakeOutput)
+): { program: SpawnProgram; calls: Array<ReadonlyArray<string>> } => {
 	const calls: Array<ReadonlyArray<string>> = [];
 	const program: SpawnProgram = {
 		name: 'fake',
@@ -33,7 +39,13 @@ const create_fake_program = (output: {
 		out_bytes: fail_on_call,
 		out: async (args): Promise<SpawnOutput> => {
 			calls.push(args);
-			return { kind: 'exited', stdout: '', stderr: '', truncated: false, ...output };
+			return {
+				kind: 'exited',
+				stdout: '',
+				stderr: '',
+				truncated: false,
+				...(typeof output === 'function' ? output(args) : output)
+			};
 		}
 	};
 	return { program, calls };
@@ -47,10 +59,31 @@ describe('create_npm_operations view_version', () => {
 			version: '0.55.0'
 		});
 		assert.deepEqual(result, { ok: true, value: 'listed' });
-		assert.deepEqual(calls, [['view', '@fuzdev/fuz_code@0.55.0', 'version']]);
+		assert.deepEqual(calls, [['view', '@fuzdev/fuz_code@0.55.0', 'version', '--no-json']]);
 	});
 
-	test('is false when the package exists without the version, which prints nothing', async () => {
+	test('reads a listed version when npm is configured with `json=true`', async () => {
+		// npm 12.2 then prints an array, unless a flag overrides the config
+		const { program: npm } = create_fake_program((args) => ({
+			code: 0,
+			stdout: args.includes('--no-json') ? '1.0.0\n' : '[\n  "1.0.0"\n]\n'
+		}));
+		const npm_ops = create_npm_operations({ npm, fs_paths });
+		assert.deepEqual(await npm_ops.view_version({ pkg: 'a', version: '1.0.0' }), {
+			ok: true,
+			value: 'listed'
+		});
+		assert.deepEqual(
+			await npm_ops.wait_for_package({
+				pkg: 'a',
+				version: '1.0.0',
+				wait_options: { max_attempts: 1, initial_delay: 0 }
+			}),
+			{ ok: true }
+		);
+	});
+
+	test('is unlisted when npm exits 0 without printing the version', async () => {
 		const { program: npm } = create_fake_program({ code: 0 });
 		const result = await create_npm_operations({ npm, fs_paths }).view_version({
 			pkg: 'a',
@@ -59,7 +92,48 @@ describe('create_npm_operations view_version', () => {
 		assert.deepEqual(result, { ok: true, value: 'unlisted' });
 	});
 
-	test('is false for a package the registry has never seen (E404)', async () => {
+	test('is unlisted when npm says the package lacks the version, whatever its tags say', async () => {
+		// what npm 11.18 and 12.2 print, here for a `latest` tag on a missing version too
+		const { program: npm } = create_fake_program({
+			code: 1,
+			stderr: 'npm error code E404\nnpm error 404 No match found for version 9.9.9'
+		});
+		const result = await create_npm_operations({ npm, fs_paths }).view_version({
+			pkg: 'a',
+			version: '9.9.9'
+		});
+		assert.deepEqual(result, { ok: true, value: 'unlisted' });
+	});
+
+	// an E404 whose message doesn't say whether the version or the package is missing
+	const version_e404: FakeOutput = { code: 1, stderr: 'npm error code E404' };
+
+	test('is unlisted when npm answers E404 for the version alone', async () => {
+		const { program: npm, calls } = create_fake_program(([, spec]) =>
+			spec === 'a@9.9.9' ? version_e404 : { code: 0, stdout: 'a\n' }
+		);
+		const result = await create_npm_operations({ npm, fs_paths }).view_version({
+			pkg: 'a',
+			version: '9.9.9'
+		});
+		assert.deepEqual(result, { ok: true, value: 'unlisted' });
+		// not the bare name, since npm's config can name another default tag
+		assert.strictEqual(calls[1]?.[1], 'a@latest');
+	});
+
+	test('fails when npm can not answer for the package after an E404 for the version', async () => {
+		const { program: npm } = create_fake_program(([, spec]) =>
+			spec === 'a@9.9.9' ? version_e404 : { code: 1, stderr: 'npm error code E500' }
+		);
+		const result = await create_npm_operations({ npm, fs_paths }).view_version({
+			pkg: 'a',
+			version: '9.9.9'
+		});
+		assert.ok(!result.ok);
+		assert.include(result.message, 'E500');
+	});
+
+	test('is unknown for a package the registry does not show (E404)', async () => {
 		const { program: npm } = create_fake_program({
 			code: 1,
 			stderr: 'npm error code E404\nnpm error 404 Not Found'
@@ -86,12 +160,31 @@ describe('create_npm_operations view_version', () => {
 	});
 });
 
+describe('create_npm_operations wait_for_package', () => {
+	test('logs to `wait_options.log` unless `log` is given', async () => {
+		const { program: npm } = create_fake_program({ code: 0, stdout: '1.0.0\n' });
+		const npm_ops = create_npm_operations({ npm, fs_paths });
+		const inner = create_mock_logger();
+		const outer = create_mock_logger();
+		const options = { pkg: 'a', version: '1.0.0', wait_options: { log: inner } };
+
+		await npm_ops.wait_for_package(options);
+		assert.strictEqual(inner.info_calls.length, 1);
+
+		await npm_ops.wait_for_package({ ...options, log: outer });
+		assert.strictEqual(inner.info_calls.length, 1);
+		assert.strictEqual(outer.info_calls.length, 1);
+	});
+});
+
 describe('create_npm_operations update_lockfile', () => {
-	test('runs `npm install --package-lock-only` without the audit and fund noise', async () => {
+	test('runs `npm install --package-lock-only` with no scripts, audit, or fund noise', async () => {
 		const { program: npm, calls } = create_fake_program({ code: 0 });
 		const result = await create_npm_operations({ npm, fs_paths }).update_lockfile({ cwd: '.' });
 		assert.deepEqual(result, { ok: true });
-		assert.deepEqual(calls, [['install', '--package-lock-only', '--no-audit', '--no-fund']]);
+		assert.deepEqual(calls, [
+			['install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund']
+		]);
 	});
 
 	test('fails naming the exit and the first error line, past the warnings', async () => {

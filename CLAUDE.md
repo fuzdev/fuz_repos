@@ -65,7 +65,7 @@ diverged.
 | nothing in git | **observe** | `repos status` (local refs), `repos status --brief`; `gitops_analyze`, `gitops_plan`, `gitops_validate`, `gitops_sync --check`, `gitops_run` with read-only commands |
 | remote-tracking refs only, plus the objects, `FETCH_HEAD`, and shallow boundary a fetch writes | **observe** (refreshed) | `repos status --fetch`; the fetch that starts `repos push` and `gitops_release` (without `--wetrun`, all it writes), and `gitops_sync`'s fetch before it writes its host's site data |
 | local branches, working trees, new clones, the commit objects a rebase replays, and tags origin has that are missing locally | **converge** | `repos sync` (its fetch, which also creates the missing tags git's auto-follow brings and never moves or deletes one; fast-forwards, shallow moves, a diverged registry branch's local-only commits replayed onto its fetched upstream, clones of missing entries, references refreshed when named or under `--references`); `repos push` only rebases, and only the branch checked out at a target when it diverged and that checkout is clean; it never fast-forwards, moves, or clones |
-| local commits: dependency-range rewrites and their auto-changesets | **rewrite** | `gitops_release --wetrun`, in ready repos only: one commit per dependent of `package.json`, its `package-lock.json` (`npm install --package-lock-only`, which leaves `node_modules` alone and runs no dependency's install scripts, though it runs the repo's own unless npm's config sets `ignore-scripts`), and its `.changeset/dependency-updates.md`, on the branch it's on |
+| local commits: dependency-range rewrites and their auto-changesets | **rewrite** | `gitops_release --wetrun`, in ready repos only: one commit per dependent of `package.json`, its `package-lock.json` (`npm install --package-lock-only`, which leaves `node_modules` alone, with `--ignore-scripts`, so no install script runs, the repo's own included), and its `.changeset/dependency-updates.md`, on the branch it's on |
 | remote branches, under policy | **gateway** | `repos push`, and the push step of `repos sync` (a rebased branch's included, under either): fast-forwards only, under a lease, to the registry's SSH URL, owned entries only, no tags or force; a new remote branch is `repos push --new-branch`, the user's |
 | releases: npm, git commits and tags, deploys | **publish** | `gro publish` and `gro deploy`, run by the user in the repos `gitops_release` names — the user's |
 
@@ -354,16 +354,14 @@ two never disagree.
 
 ### Registry States
 
-What the registry shows for a package's current version, when it has no
-changesets of its own (`RegistryVersion`):
+What the registry shows for a package's current version, when no changeset
+gives it a bump (`RegistryVersion`):
 
 - `listed` — **released**: dependents still trailing it are rewritten
 - `unlisted` — the registry knows the package, not this version:
   **awaiting the registry** (still propagating, or a failed publish). Its
-  dependents' rewrites and publishes are held; `--wait` polls for it. npm
-  11.18 and 12.2 answer E404 here, so with them this reads as `unknown`
-- `unknown` — npm answers E404: the registry has never seen the package or,
-  with npm 11.18 and 12.2, not this version. When some configured
+  dependents' rewrites and publishes are held; `--wait` polls for it
+- `unknown` — the registry doesn't show the package at all. When some configured
   package depends on it for prod or peer, it's **awaiting the registry** too:
   a first publish npm answers E404 for until it shows. Otherwise it's **never
   published**: an app or site, most likely, that should be `private`. No range

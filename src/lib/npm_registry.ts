@@ -7,7 +7,8 @@ import { st } from '@fuzdev/fuz_util/print.ts';
  * - `listed`: the version is there
  * - `unlisted`: the package is there without the version, which is still propagating or was never
  *   published
- * - `unknown`: the package isn't there, either never published or a first publish still propagating
+ * - `unknown`: the package isn't there. It was never published, it's a first publish still
+ *   propagating, or it's restricted and npm isn't logged in to read it
  */
 export type RegistryVersion = 'listed' | 'unlisted' | 'unknown';
 
@@ -15,7 +16,7 @@ export interface WaitOptions {
 	log?: Logger;
 	/**
 	 * How many times to ask the registry. With the default delays, the default runs out after about
-	 * 22 minutes, so a longer `timeout` needs more.
+	 * 22 minutes, so a longer `timeout` needs more, or `Infinity`.
 	 * @default 30
 	 */
 	max_attempts?: number;
@@ -68,7 +69,8 @@ export const check_package_available = async (
 ): Promise<boolean> => {
 	const { log } = options;
 	try {
-		const stdout = await deps.run_npm(['view', `${pkg}@${version}`, 'version']);
+		// npm's config can set `json`, which prints the version as JSON
+		const stdout = await deps.run_npm(['view', `${pkg}@${version}`, 'version', '--no-json']);
 		return stdout.trim() === version;
 	} catch (error) {
 		log?.debug(`Failed to check ${pkg}@${version}: ${error}`);
@@ -114,7 +116,8 @@ export const wait_for_package = async (
 
 		// Log progress occasionally
 		if (attempt % 5 === 0) {
-			log?.info(st('dim', `    Still waiting... (attempt ${attempt}/${max_attempts})`));
+			const of_max = max_attempts === Infinity ? '' : `/${max_attempts}`;
+			log?.info(st('dim', `    Still waiting... (attempt ${attempt}${of_max})`));
 		}
 
 		// Wait with exponential backoff + jitter

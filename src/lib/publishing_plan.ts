@@ -19,6 +19,7 @@
 
 import type { Logger } from '@fuzdev/fuz_util/log.ts';
 import { st } from '@fuzdev/fuz_util/print.ts';
+import { format_error_detail } from '@fuzdev/gro/error_detail.ts';
 
 import { repo_is_npm, type LocalRepo } from './local_repo.ts';
 import { validate_dependency_graph } from './graph_validation.ts';
@@ -76,7 +77,7 @@ export interface DependencyUpdate {
 	breaking: boolean;
 }
 
-/** A package whose current version the registry doesn't show, with no changesets to publish. */
+/** A package whose current version the registry doesn't show, with no bump from its changesets. */
 export interface AwaitingRegistry {
 	name: string;
 	version: string;
@@ -134,15 +135,15 @@ export interface PublishingPlan {
 	 */
 	breaking_cascades: Map<string, Array<string>>;
 	/**
-	 * Packages whose current version the registry doesn't show, with no
-	 * changesets: just published and still propagating, or a publish that
-	 * failed. A package the registry has never seen is here too when another
+	 * Packages whose current version the registry doesn't show, with no bump
+	 * from their changesets: just published and still propagating, or a publish that
+	 * failed. A package the registry doesn't show at all is here too when another
 	 * configured package has a prod/peer range on it — a first publish npm
 	 * answers E404 for until it shows. Empty without registry observations.
 	 */
 	awaiting_registry: Array<AwaitingRegistry>;
 	/**
-	 * Packages the registry has never seen, with no changesets of their own and
+	 * Packages the registry doesn't show at all, with no bump from their changesets and
 	 * no configured package depending on them for prod or peer. Most likely they're
 	 * apps or sites that never publish, which `private` would say. Like private
 	 * packages they're update-only leaves: no auto-bump, and no range moves for
@@ -172,7 +173,7 @@ export interface GeneratePlanOptions {
 	verbose?: boolean;
 	/**
 	 * What the registry shows for each package's current version, by name. With
-	 * no changesets, an `unlisted` one is `awaiting_registry`, and so is an
+	 * no bump from its changesets, an `unlisted` one is `awaiting_registry`, and so is an
 	 * `unknown` one some package depends on for prod or peer; any other
 	 * `unknown` one is `never_published`. A package missing from the map counts
 	 * as released, and with no map every package does.
@@ -191,9 +192,8 @@ export interface GeneratePlanOptions {
  * implies. No range on a private or never-published package moves, though
  * its own ranges do.
  *
- * Cycles and changesets that can't be read go in `PublishingPlan.errors`.
- *
- * @throws Error if a package that must take an auto-bump has a version that isn't `x.y.z`
+ * Cycles, changesets that can't be read, and a package to bump whose version isn't `x.y.z` go in
+ * `PublishingPlan.errors`.
  */
 export const generate_publishing_plan = async (
 	all_repos: Array<LocalRepo>,
@@ -242,8 +242,8 @@ export const generate_publishing_plan = async (
 		)
 	);
 	const repo_by_name: Map<string, LocalRepo> = new Map(repos.map((r) => [r.package_json.name, r]));
-	// one the registry has never seen that some package depends on is a first publish
-	// still propagating (npm answers E404 until it shows), or one that failed: never an app
+	// one the registry doesn't show at all that some package depends on is taken for a first
+	// publish, still propagating (npm answers E404 until it shows) or failed: never for an app
 	const prod_peer_dependencies: Set<string> = new Set(
 		order.flatMap((name) => graph.get_prod_peer_dependencies(name))
 	);
@@ -274,6 +274,7 @@ export const generate_publishing_plan = async (
 		}
 
 		let explicit: { version: string; bump_type: BumpType } | null = null;
+		let prediction_failed = false;
 		if (presence && !presence.ok) {
 			errors.push(`Failed to check changesets for ${name}: ${presence.message}`);
 		} else if (has_own_changesets) {
@@ -282,6 +283,7 @@ export const generate_publishing_plan = async (
 				// changeset files exist, but none yields a bump for this package
 				repos_without_bump.push(repo);
 			} else if (!prediction.ok) {
+				prediction_failed = true;
 				errors.push(`Failed to predict version for ${name}: ${prediction.message}`);
 			} else {
 				explicit = { version: prediction.version, bump_type: prediction.bump_type };
@@ -299,7 +301,7 @@ export const generate_publishing_plan = async (
 		]);
 
 		// what the registry shows matters only for a current version with nothing to publish over it
-		const shown = has_own_changesets ? undefined : registry?.get(name);
+		const shown = explicit ? undefined : registry?.get(name);
 		if (shown === 'unknown' && !prod_peer_dependencies.has(name)) {
 			// never published and nothing of its own to publish — an app or site, most likely: an
 			// update-only leaf like a private package, with no auto-bump to schedule a first publish,
@@ -307,7 +309,15 @@ export const generate_publishing_plan = async (
 			never_published.push(name);
 			continue;
 		}
-		const change = to_version_change(name, current, explicit, to_required_bump(current, updates));
+		let change: VersionChange | null = null;
+		try {
+			change = to_version_change(name, current, explicit, to_required_bump(current, updates));
+		} catch (error) {
+			// `current` isn't `x.y.z`, which a failed prediction may have reported already
+			if (!prediction_failed) {
+				errors.push(`Failed to predict version for ${name}: ${format_error_detail(error)}`);
+			}
+		}
 		if (change) {
 			version_changes.push(change);
 			changes.set(name, change);
@@ -399,6 +409,7 @@ const to_required_bump = (
  * required one is larger, or an auto-changeset bump when it has none.
  *
  * @returns the change, or `null` when the package has neither
+ * @throws Error if `required` sets the version and `from` isn't `x.y.z`
  */
 const to_version_change = (
 	package_name: string,

@@ -21,8 +21,8 @@ import { to_repos_command } from './repos_status_load.ts';
 export interface LocalRepo {
 	/**
 	 * Which packaging ecosystem the repo belongs to. An `npm` repo takes part in publishing
-	 * and dependency analysis. A `cargo` repo is only rendered on the dashboard: it has a
-	 * `Cargo.toml`, and either no `package.json` or a private one with no `version`.
+	 * and dependency analysis, and a `cargo` repo doesn't. A `cargo` repo has a `Cargo.toml`, and
+	 * either no `package.json` or a private one with no `version`.
 	 */
 	kind: 'npm' | 'cargo';
 	/**
@@ -140,10 +140,6 @@ export const local_repo_load = async (
 ): Promise<LocalRepo> => {
 	const { entry, repo_dir } = local_repo_path;
 
-	// A Rust repo whose `package.json` is absent, or only a private dev root with no `version`
-	// (tsv's), isn't an npm package. Load it as a dashboard-only `cargo` repo (CI, PRs, identity)
-	// that publishing/analysis skips. Anything else falls through to the npm loader below, whose
-	// error covers a genuinely missing, unreadable, or versionless manifest.
 	let package_json: PackageJson;
 	try {
 		const package_json_path = posix_join(repo_dir, 'package.json');
@@ -154,6 +150,7 @@ export const local_repo_load = async (
 		if (cargo_toml !== null && manifest_is_absent_or_dev_root(manifest)) {
 			return to_cargo_local_repo(local_repo_path, cargo_toml);
 		}
+		// a repo with neither manifest gets here too, for this parse's error
 		package_json = parse_npm_manifest(manifest, package_json_path);
 	} catch (err) {
 		throw to_local_repo_load_error(local_repo_path, err);
@@ -161,7 +158,6 @@ export const local_repo_load = async (
 
 	const local_repo: LocalRepo = { kind: 'npm', package_json, repo_dir, entry };
 
-	// Extract dependencies from the full package_json
 	if (package_json.dependencies) {
 		local_repo.dependencies = new Map(Object.entries(package_json.dependencies));
 	}
@@ -253,7 +249,6 @@ export const local_repos_load = async <T extends LocalRepo>(
 ): Promise<Array<T>> => {
 	const results = await map_concurrent_settled(local_repo_paths, GITOPS_CONCURRENCY_DEFAULT, load);
 
-	// Check for failures and collect successes
 	const loaded: Array<T> = [];
 	const errors: Array<{ repo_name: string; error: string }> = [];
 
@@ -270,7 +265,6 @@ export const local_repos_load = async <T extends LocalRepo>(
 		}
 	}
 
-	// If any repos failed to load, throw with details
 	if (errors.length > 0) {
 		const error_details = errors.map((e) => `  ${e.repo_name}: ${e.error}`).join('\n');
 		throw new TaskError(`Failed to load ${errors.length} repos:\n${error_details}`);

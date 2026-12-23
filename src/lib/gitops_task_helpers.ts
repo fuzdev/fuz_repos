@@ -27,7 +27,10 @@ import { format_readiness_block, repos_not_at_rest } from './repo_readiness.ts';
 import type { ReposStatusReport } from './repos_status.ts';
 import type { ReposOperations } from './operations.ts';
 
-/** What every gitops task takes from the project's task file, which opens each handle. */
+/**
+ * What every gitops task takes from the project's task file, which opens each handle in the
+ * `get_deps` it passes. That's called when the task runs, so its help needs no handles.
+ */
 export interface GitopsTaskDeps {
 	/** The project's gitops config, as its `gitops.config.ts` exports it. */
 	config: GitopsConfig;
@@ -35,8 +38,11 @@ export interface GitopsTaskDeps {
 	fs_paths: FsPaths;
 	/**
 	 * The `repos` binary, `null` when it isn't on `PATH`, which the task reports with how to
-	 * install it. `spawn.find('repos', REPOS_PROGRAM_OPTIONS)` is enough for a task that reads
-	 * local state.
+	 * install it.
+	 *
+	 * The sync and release tasks have it fetch, running git with the user's ssh agent and
+	 * credential helpers, so pass it the whole environment there.
+	 * `spawn.find('repos', REPOS_PROGRAM_OPTIONS)` is enough for the others.
 	 */
 	repos: SpawnProgram | null;
 }

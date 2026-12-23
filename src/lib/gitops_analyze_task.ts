@@ -43,9 +43,8 @@ export const GitopsAnalyzeTaskArgs = s.object({
 export type GitopsAnalyzeTaskArgs = s.Infer<typeof GitopsAnalyzeTaskArgs>;
 
 /**
- * Makes the task that outputs the repos' dependency levels, cycles, and wildcards.
- *
- * @param get_deps - opens the task's handles, called when it runs, so its help needs none
+ * Makes the task that outputs the repos' dependency levels, cycles, and wildcards. A
+ * production cycle is reported and doesn't fail it.
  */
 export const create_gitops_analyze_task = (
 	get_deps: () => GitopsTaskDeps
@@ -75,8 +74,7 @@ export interface GitopsAnalyzeDeps {
 }
 
 /**
- * The body of `create_gitops_analyze_task`: loads the repos as they sit, logs the readiness
- * block, and outputs the dependency analysis. A production cycle is reported, not thrown.
+ * The body of `create_gitops_analyze_task`.
  *
  * @nodocs
  */
@@ -109,7 +107,6 @@ export const run_gitops_analyze = async (
 	// Build the dependency graph and analyze cycles/wildcards (tolerating cycles)
 	const { graph, analysis, levels } = analyze_repos(local_repos);
 
-	// Format and output using output_helpers
 	const data = {
 		graph,
 		analysis,

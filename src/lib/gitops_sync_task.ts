@@ -73,7 +73,8 @@ export interface GitopsSyncTaskDeps extends GitopsTaskDeps {
 	git: SpawnProgram;
 	/**
 	 * Holds `SECRET_GITHUB_API_TOKEN` when the process has it. The project's `.env` is read
-	 * next, then `../.env`.
+	 * next, then `../.env`. The task fails when none has it, except under `--check`, which
+	 * doesn't read it.
 	 */
 	env: Pick<Env, 'get'>;
 }
@@ -85,11 +86,6 @@ export interface GitopsSyncTaskDeps extends GitopsTaskDeps {
  * generate from (`check_gen_readiness`). It also refuses one that isn't on GitHub, or without the
  * installed dependencies the library analysis reads. When every GitHub request failed it fails
  * too, leaving the site data as it was.
- *
- * Its `repos` fetches, running git against the remotes with the user's ssh agent and
- * credential helpers, so pass that program the whole environment.
- *
- * @param get_deps - opens the task's handles, called when it runs, so its help needs none
  */
 export const create_gitops_sync_task = (
 	get_deps: () => GitopsSyncTaskDeps
@@ -110,15 +106,13 @@ export const create_gitops_sync_task = (
 			allow_dirty
 		} = task_args;
 
-		// The generated `repos.json` is the host project's site data, so a public host
-		// must never carry a private repo's metadata: `host` refuses the private repos
-		// the registry declares, before any fetch.
 		const package_json = await package_json_load(fs_paths);
 
 		const prepared = await prepare_gitops_sync(
 			{
 				config,
 				registry,
+				// refuses a private repo when this package is public, before any fetch
 				host: { name: package_json.name, private: package_json.private === true },
 				check,
 				allow_dirty,
@@ -205,10 +199,6 @@ export const create_gitops_sync_task = (
  * elsewhere would strip a pull request's `draft: false`, an empty `pull_requests`, and
  * `package.json` fields like `private: false`.
  *
- * `library_json` round-trips on its own rather than in one replacer pass, because its
- * `pkg_json` shares nested objects (`exports`, `repository`) with the full `package_json`. A
- * replacer keyed on object identity would compact those there too.
- *
  * @nodocs
  */
 export const serialize_repos_json = (repos_json: Array<RepoJson>): string =>
@@ -251,8 +241,7 @@ const create_gitops_sync_deps = ({
 		local_repos_load(local_repo_paths, (local_repo_path) =>
 			local_repo_load_with_library({ fs_paths, git }, local_repo_path, log)
 		),
-	// searches the process env, the project's `.env`, then the parent directory's `.env`,
-	// which SvelteKit's env modules don't, so it doesn't use them
+	// SvelteKit's env modules don't read the parent directory's `.env`, so this doesn't use them
 	load_token: () =>
 		load_from_env(
 			fs_paths,
@@ -284,8 +273,8 @@ const create_gitops_sync_deps = ({
  * With `check` it stops after step 2: it logs the warnings, and throws if that step refuses.
  *
  * @returns the loaded repos and the token, or `null` when `check` passed
- * @throws {TaskError} if resolving, fetching, or loading fails, a repo isn't ready, isn't on GitHub,
- * or lacks its dependencies, or the token is missing
+ * @throws {TaskError} when a step refuses, `repos status` or loading a repo fails, or the token is
+ * missing
  * @nodocs
  */
 export const prepare_gitops_sync = async (
@@ -364,10 +353,8 @@ const log_gen_warnings = (warnings: Array<string>, log: Logger): void => {
 };
 
 /**
- * Refuses each npm repo whose dependencies the library analysis couldn't
- * read (`analysis_setup_gap`), since it would read their types as `any`. gro can cache the
- * analysis at `.gro/library.json` keyed on the repo's commit, so a degraded one can outlive
- * the fix until the repo's next commit.
+ * Refuses each npm repo whose dependencies the library analysis couldn't read
+ * (`analysis_setup_gap`).
  */
 const check_analysis_setup = async (options: {
 	local_repo_paths: ReadonlyArray<LocalRepoPath>;

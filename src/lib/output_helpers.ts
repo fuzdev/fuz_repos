@@ -21,11 +21,11 @@ export interface OutputOptions {
 	/** Required for the `stdout` format. */
 	log?: Logger;
 	/**
-	 * Where a `json` or `markdown` document goes without `outfile`; the one
-	 * `route_human_output` returns, so the document reaches stdout while the
-	 * logger's lines go to stderr.
+	 * Writes a `json` or `markdown` document when there's no `outfile`. Pass the writer
+	 * `route_human_output` returns, so the document reaches stdout while the logger's lines go
+	 * to stderr.
 	 *
-	 * @default `console.log`
+	 * @default console.log
 	 */
 	write_stdout?: WriteStdout;
 }
@@ -81,7 +81,6 @@ export const format_and_output = async <T>(
 ): Promise<void> => {
 	const { format, outfile, log, write_stdout = write_console_log } = options;
 
-	// Handle stdout format (special case - uses logger directly)
 	if (format === 'stdout') {
 		if (outfile) {
 			throw new Error('--outfile is not supported with stdout format, use json or markdown');
@@ -93,18 +92,13 @@ export const format_and_output = async <T>(
 		return;
 	}
 
-	// Format data
 	const content = format === 'json' ? formatters.json(data) : formatters.markdown(data).join('\n');
 
-	// Output to file or stdout
 	if (outfile) {
 		await write_path(fs_paths, outfile, content);
 		log?.info(`Output written to ${outfile}`);
 	} else {
-		// Write raw to stdout in one shot. Routing through `log` would prefix every
-		// line with `[taskname]`, corrupting JSON and cluttering markdown — keep the
-		// machine-readable formats unprefixed and pipeable (use `--outfile` for output
-		// fully free of Gro's own preamble).
+		// not through `log`, which would put `[taskname]` before the content, corrupting JSON
 		write_stdout(content);
 	}
 };

@@ -45,7 +45,6 @@ export const create_fs_fetch_value_cache = async (
 		try {
 			loaded = deserialize_cache(cached); // TODO pass schema to parse so failures invalidate the cache
 		} catch (_err) {
-			// something went wrong, maybe the data format changed, so clear the cache
 			loaded = new Map();
 			const opened = await fs_paths.open_path(data_path);
 			await opened.dir.remove(opened.path);

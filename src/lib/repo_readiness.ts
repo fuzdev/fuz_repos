@@ -1,13 +1,12 @@
 /**
  * Whether each configured repo sits where the registry puts it, read from the entries
- * `repos status --json` reports. `gitops_release` holds a rewrite or publish on what's
- * wrong, `gitops_sync` refuses or warns on it, and the read-only diagnostics print it.
+ * `repos status --json` reports. `gitops_release` holds a rewrite or publish on what's wrong
+ * (`repo_readiness_for_publish`), `gitops_sync` refuses or warns on it
+ * (`repo_readiness_for_gen`), and the read-only diagnostics print it
+ * (`repo_readiness_at_rest`).
  *
  * The Rust side decides the facts (`at_rest`, `fetch_error`, a checkout's `busy`,
  * `needs_human`). This module runs no git, and reads the facts without re-deriving them.
- *
- * Each use has its own bar: `repo_readiness_at_rest`, `repo_readiness_for_publish`, and
- * `repo_readiness_for_gen`.
  *
  * @module
  */
@@ -133,7 +132,7 @@ export interface RepoReadinessFormatOptions {
 	/**
 	 * The `repos` invocation a fix names, from `to_repos_command` when the run passed `--registry`.
 	 *
-	 * @default `'repos'`
+	 * @default 'repos'
 	 */
 	repos_command?: string;
 }

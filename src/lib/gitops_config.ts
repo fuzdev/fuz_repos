@@ -41,7 +41,7 @@ export const gitops_config_leaked_private_repos = (
 	host_is_private ? [] : entries.filter((e) => e.visibility === 'private');
 
 /**
- * Validates a config: registry keys, each listed once.
+ * Validates a config (`GitopsConfig`), without looking its keys up in the registry.
  *
  * @throws {Error} saying what's wrong with it
  */

@@ -31,8 +31,6 @@ export type GitopsValidateTaskArgs = s.Infer<typeof GitopsValidateTaskArgs>;
  * Makes the task that runs the read-only checks over the repos: the dependency analysis, the
  * publishing plan, and each repo's declared `ci` against its workflow files. The task runs
  * them all, then fails if any found an error. Warnings don't fail it.
- *
- * @param get_deps - opens the task's handles, called when it runs, so its help needs none
  */
 export const create_gitops_validate_task = (
 	get_deps: () => GitopsTaskDeps
@@ -256,9 +254,6 @@ export const create_gitops_validate_task = (
 				);
 			}
 		} else {
-			// Hard-fail on any error or failed command. These run manually (and
-			// increasingly via agents), so a clear problem should stop the pipeline
-			// rather than scroll past in the summary. Warnings stay non-fatal.
 			log.error(st('red', '❌ Validation failed - review the errors above.'));
 			throw new Error('Validation failed');
 		}

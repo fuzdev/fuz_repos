@@ -17,9 +17,7 @@
  * know fails the parse. The Rust side bumps `version` on any change to the document's
  * shape, so check it before parsing, as `parse_repos_status_output` does.
  *
- * Golden fixtures catch drift: a Rust test writes status documents covering every variant
- * to `src/test/fixtures/repos_status/`, and a TS test parses each with these schemas. What
- * the fields mean is in the rustdoc, and the JSON contract is in `docs/repos.md`. The
+ * What the fields mean is in the rustdoc, and the JSON contract is in `docs/repos.md`. The
  * `repos sync --json` and `repos push --json` documents aren't mirrored.
  *
  * @module
@@ -120,7 +118,6 @@ export type ReposRegistryIssue = s.Infer<typeof ReposRegistryIssue>;
 
 // --- verdicts ---
 
-/** What holds a branch's action back. */
 export const ReposBranchHold = s.literals([
 	'pinned',
 	'entry',
@@ -136,11 +133,9 @@ export const ReposBranchHold = s.literals([
 ]);
 export type ReposBranchHold = s.Infer<typeof ReposBranchHold>;
 
-/** What holds a reference's refresh back. */
 export const ReposRefreshHold = s.literals(['pinned', 'entry', 'origin_not_https']);
 export type ReposRefreshHold = s.Infer<typeof ReposRefreshHold>;
 
-/** What holds a missing entry's clone back. */
 export const ReposCloneHold = s.literals(['entry', 'busy', 'unprobed_worktree']);
 export type ReposCloneHold = s.Infer<typeof ReposCloneHold>;
 
@@ -175,7 +170,6 @@ export const ReposCloneVerdict = s.tagged_union('kind', [
 ]);
 export type ReposCloneVerdict = s.Infer<typeof ReposCloneVerdict>;
 
-/** A sync action on a branch. */
 export const ReposSyncAction = s.tagged_union('kind', [
 	s.object({ kind: s.literal('push'), commits: Count }),
 	s.object({ kind: s.literal('fast_forward'), commits: Count }),
@@ -197,7 +191,6 @@ export const ReposBranchNeedsHuman = s.literals([
 ]);
 export type ReposBranchNeedsHuman = s.Infer<typeof ReposBranchNeedsHuman>;
 
-/** Why a branch reads as cleanup. */
 export const ReposCleanupReason = s.literals(['merged', 'upstream_gone']);
 export type ReposCleanupReason = s.Infer<typeof ReposCleanupReason>;
 
@@ -242,7 +235,6 @@ export const ReposUncommitted = s.object({
 });
 export type ReposUncommitted = s.Infer<typeof ReposUncommitted>;
 
-/** A git operation in progress. */
 export const ReposInProgressOp = s.literals([
 	'rebase',
 	'merge',
@@ -305,7 +297,6 @@ export type ReposAtRest = s.Infer<typeof ReposAtRest>;
 
 // --- worktrees not probed ---
 
-/** Why a worktree wasn't probed. */
 export const ReposUnprobedWhy = s.tagged_union('kind', [
 	s.object({ kind: s.literal('prunable') }),
 	s.object({ kind: s.literal('missing') }),

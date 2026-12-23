@@ -1,9 +1,3 @@
-/**
- * The gitops tasks' defaults, named `GITOPS_{NAME}_DEFAULT`.
- *
- * @module
- */
-
 /** How many repos are processed at once by default. */
 export const GITOPS_CONCURRENCY_DEFAULT = 5;
 

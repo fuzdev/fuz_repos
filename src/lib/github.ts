@@ -13,8 +13,8 @@ export interface GithubRepoInfo {
 }
 
 // GitHub's responses carry many more fields than these, and add fields over
-// time, so the objects accept unknown keys and drop them: what's kept is
-// written into the generated `repos.json`, which carries only these.
+// time, so the objects accept unknown keys and drop them, which keeps them
+// out of the generated `repos.json`.
 // It adds values over time too, so a run's status and conclusion are any string
 
 /** The most items GitHub returns in one page. */
@@ -36,9 +36,9 @@ export const GithubPullRequests = s.array(GithubPullRequest);
 export type GithubPullRequests = s.Infer<typeof GithubPullRequests>;
 
 /**
- * Fetches a repo's pull requests, or `null` when the response has an error status other than
- * 401 or 429. It sends no `state`, so GitHub's default decides which come back. It reads only
- * the first page, of up to 100, and logs a warning when that page is full.
+ * Fetches a repo's open pull requests (GitHub's default `state`), or `null` when the response
+ * has an error status other than 401 or 429. It reads only the first page, of up to 100, and
+ * logs a warning when that page is full.
  *
  * @throws {Error} on a 401 (check `SECRET_GITHUB_API_TOKEN`) or 429 response, a network failure, or
  * a response of an unexpected shape

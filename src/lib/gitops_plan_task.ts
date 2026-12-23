@@ -56,8 +56,6 @@ export type GitopsPlanTaskArgs = s.Infer<typeof GitopsPlanTaskArgs>;
  *
  * It asks no registry, so every current version counts as released. The task of
  * `create_gitops_release_task` plans from what the registry shows.
- *
- * @param get_deps - opens the task's handles, called when it runs, so its help needs none
  */
 export const create_gitops_plan_task = (
 	get_deps: () => GitopsTaskDeps
@@ -90,8 +88,7 @@ export interface GitopsPlanDeps {
 }
 
 /**
- * The body of `create_gitops_plan_task`: loads the repos as they sit, logs the readiness
- * block, generates the plan, and outputs it.
+ * The body of `create_gitops_plan_task`.
  *
  * @throws {Error} when the plan has errors that would block publishing, after outputting it
  * @nodocs
@@ -113,10 +110,8 @@ export const run_gitops_plan = async (
 
 	log.info(`  Found ${local_repos.length} local repos`);
 
-	// Generate publishing plan
 	const plan = await generate_publishing_plan(local_repos, { log, verbose, ops: changeset_ops });
 
-	// Format and output using output_helpers
 	await format_and_output(fs_paths, plan, create_plan_formatters({ verbose }), {
 		format,
 		outfile,
@@ -124,7 +119,6 @@ export const run_gitops_plan = async (
 		write_stdout
 	});
 
-	// Exit with error if there are blocking issues
 	if (plan.errors.length > 0) {
 		throw new Error('Publishing plan found errors that would block publishing');
 	}

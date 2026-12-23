@@ -10,7 +10,7 @@ import { GithubCheckRunsItem, type GithubPullRequest } from './github.ts';
 /**
  * One repo's serialized data, as `gitops_sync` writes it to `repos.json`.
  *
- * `package_json` is the repo's full `package.json`, carried beside `library_json` because the
+ * `package_json` is `LocalRepo.package_json`, carried beside `library_json` because the
  * dashboard reads `dependencies` and `devDependencies`, which the curated
  * `LibraryJson.pkg_json` omits.
  */
@@ -29,12 +29,12 @@ export interface RepoJson {
 }
 
 /**
- * A repo on the dashboard: its `Library`, with its full `package.json` and GitHub data. The
- * getters delegate to `library`.
+ * A repo on the dashboard: its `Library`, `package_json`, and GitHub data. The getters
+ * delegate to `library`.
  */
 export class Repo {
 	readonly library: Library;
-	/** The repo's full `package.json` (with `dependencies`/`devDependencies`). */
+	/** The repo's full `package.json`, or one made for a `cargo` repo (`LocalRepo.package_json`). */
 	readonly package_json: PackageJson;
 	/** The branch CI status was fetched for and the dashboard links to. */
 	readonly branch: string;
@@ -96,7 +96,6 @@ export const repos_context = create_context<Repos>();
  * @throws {Error} if no repo has it
  */
 export const repos_parse = (repos: Array<Repo>, homepage_url: string): Repos => {
-	// We expect to find this because it's sourced from the local package.json
 	const repo = repos.find((d) => d.homepage_url === homepage_url);
 	if (!repo) throw Error(`Cannot find repo with homepage_url: ${homepage_url}`);
 

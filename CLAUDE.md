@@ -576,7 +576,7 @@ computed via topological sort on prod/peer deps only.
 ```ts
 class Repo {
 	readonly library: Library;
-	readonly package_json: PackageJson; // the full package.json, deps included
+	readonly package_json: PackageJson; // `LocalRepo.package_json`: the full package.json, or one made for a `cargo` repo
 	readonly branch: string; // the registry branch CI was fetched for; the dashboard's links use it
 	check_runs: GithubCheckRunsItem | null;
 	pull_requests: Array<GithubPullRequest> | null;
@@ -584,7 +584,7 @@ class Repo {
 
 interface LocalRepo {
 	// `npm` repos take part in publishing; `cargo` repos (a Rust Cargo.toml, and no
-	// package.json or a private one with no version) are dashboard-only — see below.
+	// package.json or a private one with no version) don't — see below.
 	kind: 'npm' | 'cargo';
 	package_json: PackageJson;
 	repo_dir: string;
@@ -607,7 +607,7 @@ interface LocalRepoPath {
 }
 ```
 
-### Non-npm repos (dashboard-only)
+### Non-npm repos
 
 A configured repo with a Rust `Cargo.toml`, and either no `package.json` or a
 private one with no `version` (a development root, e.g. `tsv`), loads as a

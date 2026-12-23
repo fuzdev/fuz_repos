@@ -70,7 +70,7 @@ export interface GitopsRunCommandOutput {
 	outcome: GitopsRunOutcome;
 	stdout: string;
 	stderr: string;
-	/** Whether output may be missing from the end of `stdout` or `stderr`. */
+	/** As in `GitopsRunResult.truncated`. */
 	truncated: boolean;
 }
 
@@ -123,10 +123,10 @@ const GITOPS_RUN_MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
 const to_byte_length = (text: string): number => new TextEncoder().encode(text).length;
 
 /**
- * Runs `command` through `sh`, so pipes, redirects, and globs work. The command is the user's,
- * so `sh` should carry their whole environment, and it stays in the terminal's session.
+ * Runs `command` through `sh`, so pipes, redirects, and globs work. The command shares the
+ * task's stdin and terminal, so one that prompts there, such as ssh, still can.
  *
- * @throws `SpawnError` - if the shell can't start
+ * @throws `SpawnError` if the shell can't start
  * @nodocs
  */
 export const gitops_run_in_shell = async (
@@ -188,8 +188,6 @@ export interface GitopsRunTaskDeps extends GitopsTaskDeps {
 /**
  * Makes the task that runs a shell command in each configured repo. The task fails when the
  * command fails in any repo, after reporting them all.
- *
- * @param get_deps - opens the task's handles, called when it runs, so its help needs none
  */
 export const create_gitops_run_task = (
 	get_deps: () => GitopsRunTaskDeps
@@ -208,9 +206,7 @@ export const create_gitops_run_task = (
 });
 
 /**
- * The body of `create_gitops_run_task`: resolves the config's repos through `repos status`,
- * refusing a missing one, runs the command in each, `concurrency` at a time, and reports every
- * result.
+ * The body of `create_gitops_run_task`.
  *
  * @throws {TaskError} when no command is given, resolving the repos fails, or the command fails in any repo (after reporting)
  * @nodocs
@@ -231,8 +227,6 @@ export const run_gitops_run = async (
 		);
 	}
 
-	// Resolve repo paths through `repos status` (no library-metadata loading needed);
-	// a configured repo that's missing or not a repo fails the run, naming it
 	const { local_repo_paths: repos } = await resolve_gitops_repos(repos_ops, {
 		config,
 		registry,
@@ -319,7 +313,6 @@ export const run_gitops_run = async (
 		log_text_results({ successes, failures, total: repos.length, total_duration_ms }, log);
 	}
 
-	// Exit with error if any failures (so CI fails)
 	if (failures.length > 0) {
 		throw new TaskError(`${failures.length} repos failed`);
 	}
@@ -338,7 +331,7 @@ const log_text_results = (
 	log: Logger
 ): void => {
 	const { successes, failures, total, total_duration_ms } = data;
-	log.info(''); // blank line
+	log.info('');
 
 	// Show successes, including the command's output so read-only commands
 	// (`git rev-parse`, `cat package.json`, …) are useful without `--format json`.
@@ -365,7 +358,7 @@ const log_text_results = (
 
 	// Show failures with details
 	if (failures.length > 0) {
-		log.info(''); // blank line
+		log.info('');
 		log.error(st('red', `✗ ${failures.length} failed:`));
 		for (const result of failures) {
 			const duration = `${Math.round(result.duration_ms)}ms`;
@@ -397,7 +390,7 @@ const log_text_results = (
 	}
 
 	// Summary
-	log.info(''); // blank line
+	log.info('');
 	const success_rate = ((successes.length / total) * 100).toFixed(0);
 	const duration = `${Math.round(total_duration_ms)}ms`;
 

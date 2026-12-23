@@ -98,10 +98,8 @@ export interface GitopsReleaseTaskDeps extends GitopsTaskDeps {
  * Publishing stays yours: run `gro publish` in each repo it names, inside one 2FA window.
  * Running the task again picks up from there.
  *
- * Its `repos` fetches, running git against the remotes with the user's ssh agent and
- * credential helpers, so pass that program the whole environment too.
- *
- * @param get_deps - opens the task's handles, called when it runs, so its help needs none
+ * The task fails when the repos or the registry can't be read, the plan has errors, or a
+ * rewrite fails. A held rewrite or publish is only a warning.
  */
 export const create_gitops_release_task = (
 	get_deps: () => GitopsReleaseTaskDeps

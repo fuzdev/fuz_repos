@@ -1,5 +1,37 @@
 # @fuzdev/fuz_repos
 
+## 0.100.0
+
+### Minor Changes
+
+- Update dependencies (BREAKING CHANGES) ([3e353b0](https://github.com/fuzdev/fuz_repos/commit/3e353b0))
+  
+  Breaking dependency changes:
+  - @fuzdev/fuz_util: 0.88.0 → 0.89.0 (minor)
+  - @fuzdev/fuz_css: 0.85.0 → 0.89.0 (minor)
+  - @fuzdev/gro: 0.245.0 → 0.248.0 (minor)
+  - @fuzdev/fuz_ui: 0.242.0 → 0.246.0 (minor)
+
+### Patch Changes
+
+- fix: read a changeset bump with a YAML comment after it, and a changeset file that ends at its closing `---`, as `changeset version` does ([706131a](https://github.com/fuzdev/fuz_repos/commit/706131a))
+- fix: show the worst check run conclusion whatever the order of the runs, so none hides a failure, and count skipped and neutral runs as passing ([04727b6](https://github.com/fuzdev/fuz_repos/commit/04727b6))
+- fix: accept any check run `status` and `conclusion`, widening both to `string` in `GithubCheckRunsItem` ([04727b6](https://github.com/fuzdev/fuz_repos/commit/04727b6))
+- fix: log a network failure or unexpected response in `fetch_repo_data` and fetch the rest, instead of throwing ([04727b6](https://github.com/fuzdev/fuz_repos/commit/04727b6))
+  
+  When every request failed it throws, error statuses included, so an outage leaves `repos.json` alone. When only some did, it ends with a warning that counts them.
+- fix: read up to 100 pull requests and check runs per repo, and warn when there may be more ([04727b6](https://github.com/fuzdev/fuz_repos/commit/04727b6))
+- fix: `gitops_release --wetrun` updates a dependent's lockfile with `--ignore-scripts`, so npm no longer runs the dependent's own install and `prepare` scripts ([706131a](https://github.com/fuzdev/fuz_repos/commit/706131a))
+- fix: `gitops_release --wait` polls until `--max_wait`, where it gave up after 30 attempts, about 22 minutes ([706131a](https://github.com/fuzdev/fuz_repos/commit/706131a))
+- fix: a package whose changeset files give it no bump counts as awaiting the registry, or never published, when its current version isn't out, so its dependents aren't rewritten to a missing version ([706131a](https://github.com/fuzdev/fuz_repos/commit/706131a))
+- fix: read and wait for versions on the registry when npm's config sets `json=true` ([706131a](https://github.com/fuzdev/fuz_repos/commit/706131a))
+- fix: `generate_publishing_plan` puts a prerelease package that must take a bump in `errors` instead of throwing ([706131a](https://github.com/fuzdev/fuz_repos/commit/706131a))
+- fix: say `Failed to load repo` in a load error, not `library metadata`, which most loads don't read ([04727b6](https://github.com/fuzdev/fuz_repos/commit/04727b6))
+- fix: stop `gitops_sync` refusing a cargo repo with a private `package.json` for a missing `node_modules` ([04727b6](https://github.com/fuzdev/fuz_repos/commit/04727b6))
+- fix: `gitops_sync` names a repo that isn't on GitHub and refuses it before any request, instead of failing partway ([04727b6](https://github.com/fuzdev/fuz_repos/commit/04727b6))
+- fix: `view_version` reads a published package's missing version as `unlisted`, not `unknown`, so a failed or propagating publish holds the release step instead of reading as done ([706131a](https://github.com/fuzdev/fuz_repos/commit/706131a))
+- fix: the npm operations' `wait_for_package` logs to `wait_options.log` when it's given no `log` ([706131a](https://github.com/fuzdev/fuz_repos/commit/706131a))
+
 ## 0.99.0
 
 ### Minor Changes

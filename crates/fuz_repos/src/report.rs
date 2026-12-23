@@ -41,9 +41,9 @@ pub struct StatusReport {
     pub sessions: Sessions,
     pub entries: Vec<EntryStatus>,
     /// The workspace root's children holding a `.git` that no registry
-    /// entry claims, by dir name; `None` when the scan didn't run (it runs
-    /// only when no targets are given). A missing entry whose repo one of
-    /// them clones is held (`cloned_unregistered`) only when it ran.
+    /// entry claims, by dir name; `None` in a run with targets. A missing
+    /// entry whose repo one of them clones is held (`cloned_unregistered`)
+    /// only when the scan ran.
     pub unregistered: Option<Vec<UnregisteredClone>>,
 }
 

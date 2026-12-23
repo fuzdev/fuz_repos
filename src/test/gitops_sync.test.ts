@@ -471,7 +471,7 @@ describe('serialize_repos_json', () => {
 
 	test('a package.json object the library data shares stays whole', () => {
 		const repo = create_mock_repo_with_library({ name: 'a' });
-		// `pkg_json_from_package_json` picks shallowly, so `exports` is one object in both
+		// `exports` is one object in both here
 		// `false` and `[]` aren't export values, they're what the replacer drops
 		const exports = {
 			'./a.ts': { svelte: false, default: './a.js' },

@@ -63,15 +63,11 @@ export interface MockRepoOptions {
 	dev_deps?: Record<string, string>;
 	peer_deps?: Record<string, string>;
 	private?: boolean;
-	/** Defaults to `'npm'`; pass `'cargo'` to mock a dashboard-only non-npm repo. */
+	/** Defaults to `'npm'`; pass `'cargo'` to mock a non-npm repo. */
 	kind?: 'npm' | 'cargo';
 }
 
-/**
- * Creates a mock full `package.json` for testing. Used for `LocalRepo.package_json`
- * and — mirroring production, where the loader feeds the full manifest down to the
- * curated slot — for `LibraryJson.pkg_json` too.
- */
+/** Creates a mock full `package.json`, used for `LocalRepo.package_json` and `LibraryJson.pkg_json`. */
 export const create_mock_package_json = (options: MockRepoOptions): PackageJson => {
 	const {
 		name,

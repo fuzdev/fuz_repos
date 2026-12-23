@@ -81,7 +81,8 @@ clean commit, and gro's `git status` there may refresh a repo's index. A fetch
 stays in **observe**: it refreshes the view of origin and moves no branch
 anyone works on.
 `gitops_plan` and `gitops_release` without `--wetrun` belong to the
-publishing vertical but sit in **observe**: they write nothing in git.
+publishing vertical but sit in **observe**: they write nothing in git but
+what `gitops_release`'s fetch does.
 `gitops_validate` composes analyze, plan, and `ci_reconcile`, each in its
 observe form.
 
@@ -260,7 +261,8 @@ Every `src/lib` module is listed here or under
   generate (`gitops_sync`)
 - `src/lib/gitops_sync_task.ts` - generates the dashboard's data from each
   repo as it sits, refusing one not ready to generate from
-- `src/lib/gitops_analyze_task.ts` - analyzes dependencies and changesets
+- `src/lib/gitops_analyze_task.ts` - analyzes dependencies: levels, cycles,
+  wildcards
 - `src/lib/gitops_plan_task.ts` - the offline publishing plan: waves, version
   changes, rewrites
 - `src/lib/gitops_release_task.ts` - one release step: observes, rewrites

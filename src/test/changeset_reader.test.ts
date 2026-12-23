@@ -411,6 +411,15 @@ Duplicate package entries.`;
 				assert.throws(() => calculate_next_version('v1.2.3', 'patch')); // version prefix
 				assert.throws(() => calculate_next_version('1.2.3-beta', 'patch')); // prerelease
 			});
+
+			test('throws on a part that is empty or not all digits', () => {
+				for (const version of ['1.2.', '1..3', '.2.3', ' 1.2.3', '1.2.3 ', '-1.2.3', '1e3.0.0']) {
+					assert.throws(
+						() => calculate_next_version(version, 'patch'),
+						`Invalid version format: ${version}`
+					);
+				}
+			});
 		});
 	});
 });

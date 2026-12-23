@@ -30,6 +30,11 @@ describe('version_utils', () => {
 			assert.strictEqual(to_updated_range('1.0.0', '1.1.0', 'gte'), '>=1.1.0');
 		});
 
+		test('keeps an operator with a space before it', () => {
+			assert.strictEqual(to_updated_range(' ~1.0.0', '1.1.0'), '~1.1.0');
+			assert.strictEqual(to_updated_range(' >=1.0.0', '1.1.0', 'exact'), '>=1.1.0');
+		});
+
 		test('replaces a wildcard with a caret range', () => {
 			assert.strictEqual(to_updated_range('*', '2.0.0', 'exact'), '^2.0.0');
 		});
@@ -107,6 +112,21 @@ describe('version_utils', () => {
 			assert.strictEqual(normalize_version_for_comparison('~1.2.3'), '1.2.3');
 		});
 
+		test('drops a space on either side of any operator', () => {
+			for (const operator of ['>=', '<=', '>', '<', '=', '^', '~']) {
+				assert.strictEqual(
+					normalize_version_for_comparison(`${operator} 1.2.3`),
+					'1.2.3',
+					operator
+				);
+				assert.strictEqual(
+					normalize_version_for_comparison(` ${operator} 1.2.3`),
+					'1.2.3',
+					operator
+				);
+			}
+		});
+
 		test('leaves exact versions unchanged', () => {
 			assert.strictEqual(normalize_version_for_comparison('1.2.3'), '1.2.3');
 		});
@@ -117,6 +137,14 @@ describe('version_utils', () => {
 			assert.strictEqual(needs_update('^0.54.0', '0.55.0'), true);
 			assert.strictEqual(needs_update('>=0.56.0', '0.55.0'), false);
 			assert.strictEqual(needs_update('^1.10.0', '1.9.0'), false);
+		});
+
+		test('only moves a range forward with a space around its operator or version', () => {
+			assert.strictEqual(needs_update('^ 2.0.0', '1.0.0'), false);
+			assert.strictEqual(needs_update(' ^2.0.0', '1.0.0'), false);
+			assert.strictEqual(needs_update('^2.0.0 ', '1.0.0'), false);
+			assert.strictEqual(needs_update('^ 1.0.0', '1.0.0'), false);
+			assert.strictEqual(needs_update('^ 1.0.0', '2.0.0'), true);
 		});
 
 		test('never moves a protocol range', () => {
@@ -285,6 +313,13 @@ describe('to_range_update_bump', () => {
 			breaking: false
 		});
 		assert.deepEqual(to_range_update_bump('^1.2.0', '2.0.0'), {
+			bump_type: 'major',
+			breaking: true
+		});
+	});
+
+	test('measures from the base of a range with a space after its operator', () => {
+		assert.deepEqual(to_range_update_bump('^ 1.0.0', '2.0.0'), {
 			bump_type: 'major',
 			breaking: true
 		});

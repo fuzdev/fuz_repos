@@ -6,32 +6,30 @@ export const is_wildcard = (version: string): boolean => {
 	return version === '*';
 };
 
-/** A range without its leading operator (`^`, `~`, `>=`, `<=`, `>`, `<`, or `=`), the rest as is. */
+/**
+ * A range without its leading operator (`^`, `~`, `>=`, `<=`, `>`, `<`, or `=`) and any whitespace
+ * before it, the rest as is.
+ */
 export const strip_version_prefix = (version: string): string => {
-	return version.replace(/^(>=|<=|>|<|=|\^|~)/, '');
+	return version.replace(/^\s*(>=|<=|>|<|=|\^|~)/, '');
 };
 
 /** The leading operator `strip_version_prefix` removes, or `''` with none. */
 export const get_version_prefix = (version: string): string => {
-	const match = /^(>=|<=|>|<|=|\^|~)/.exec(version);
+	const match = /^\s*(>=|<=|>|<|=|\^|~)/.exec(version);
 	return match ? match[1]! : '';
 };
 
 /**
  * A range's base version, for comparing with another: `^1.2.3` gives `1.2.3`, and `*` stays `*`.
- * Only the leading operator is stripped, so `>=1.0.0 <2` gives `1.0.0 <2`.
+ * A compound range keeps the rest, so `>=1.0.0 <2` gives `1.0.0 <2`.
  */
 export const normalize_version_for_comparison = (version: string): string => {
 	// Handle wildcards
 	if (is_wildcard(version)) return version;
 
-	// npm allows a space after the operator
-	if (version.startsWith('>=')) {
-		return version.substring(2).trim();
-	}
-
-	// Strip other prefixes
-	return strip_version_prefix(version);
+	// npm allows a space on either side of the operator
+	return strip_version_prefix(version).trim();
 };
 
 /**
@@ -211,12 +209,11 @@ export const compare_bump_types = (a: BumpType, b: BumpType): number => {
  * @throws Error if `current_version` isn't `x.y.z`, a prerelease included
  */
 export const calculate_next_version = (current_version: string, bump_type: BumpType): string => {
-	const parts = current_version.split('.').map(Number);
-	if (parts.length !== 3 || parts.some((p) => Number.isNaN(p))) {
+	if (!VERSION_REGEX.test(current_version)) {
 		throw new Error(`Invalid version format: ${current_version}`);
 	}
 
-	const [major, minor, patch] = parts;
+	const [major, minor, patch] = current_version.split('.').map(Number);
 
 	switch (bump_type) {
 		case 'major':

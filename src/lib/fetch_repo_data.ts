@@ -1,3 +1,6 @@
+import { TaskError } from '@fuzdev/gro';
+import { format_error_detail } from '@fuzdev/gro/error_detail.ts';
+import { SchemaError } from '@fuzdev/fuz_schema/schema.ts';
 import type { Logger } from '@fuzdev/fuz_util/log.ts';
 import { wait } from '@fuzdev/fuz_util/async.ts';
 import type { FetchValueCache } from '@fuzdev/fuz_util/fetch.ts';
@@ -7,6 +10,7 @@ import {
 	fetch_github_check_runs,
 	fetch_github_pull_requests,
 	type GithubCheckRunsItem,
+	type GithubPullRequests,
 	type GithubRepoInfo
 } from './github.ts';
 import type { RepoJson } from './repo.svelte.ts';
@@ -39,15 +43,23 @@ export interface FetchRepoDataOptions {
  * CI status is read only for a repo whose registry entry declares `ci`, on the branch the
  * entry follows, or `main` when it names none.
  *
- * Any error status but a 401 or 429 is logged and leaves `null` for that repo's `check_runs`
- * or `pull_requests`, and the rest still fetch.
+ * A failed request is logged and leaves `null` for that repo's `check_runs` or
+ * `pull_requests`, and the rest still fetch. That covers a network failure, an error status
+ * other than 401 or 429, and a response of an unexpected shape. A last warning counts the
+ * failures, since the dashboard shows a `null` as if there were nothing to report. When every
+ * request failed it throws, so an outage can't replace the site's data with `null`s.
  *
- * @throws {Error} on a 401 (check `SECRET_GITHUB_API_TOKEN`) or 429 response, a network failure, a
- * response of an unexpected shape, or a repo that isn't on GitHub
+ * @throws {Error} on a 401 (check `SECRET_GITHUB_API_TOKEN`) or 429 response, or a repo that isn't
+ * on GitHub
+ * @throws {TaskError} if there are repos and every request failed
  */
 export const fetch_repo_data = async (options: FetchRepoDataOptions): Promise<Array<RepoJson>> => {
 	const { local_repos, token, cache, log, delay = 33, github_api_version, fetch } = options;
 	const repos: Array<RepoJson> = [];
+	// counted apart from `repos`, where `null` can also mean no CI or no check runs
+	let requests = 0;
+	let ci_failures = 0;
+	let pull_request_failures = 0;
 	for (const { library_json, package_json, entry } of local_repos) {
 		const repo_url = entry.url;
 		const repo_info: GithubRepoInfo = {
@@ -60,32 +72,51 @@ export const fetch_repo_data = async (options: FetchRepoDataOptions): Promise<Ar
 		let check_runs: GithubCheckRunsItem | null = null;
 		if (entry.ci) {
 			await wait(delay);
-			const fetched = await fetch_github_check_runs(repo_info, {
-				cache,
-				log,
-				token,
-				api_version: github_api_version,
-				ref: branch,
-				fetch
-			});
-			if (fetched.ok) {
-				check_runs = fetched.value;
-				if (!check_runs) log?.debug(`no check runs on \`${branch}\`: ${repo_url}`);
-			} else {
-				log?.error(`failed to fetch CI status (${fetched.status}): ${repo_url}`);
+			requests++;
+			try {
+				const fetched = await fetch_github_check_runs(repo_info, {
+					cache,
+					log,
+					token,
+					api_version: github_api_version,
+					ref: branch,
+					fetch
+				});
+				if (fetched.ok) {
+					check_runs = fetched.value;
+					if (!check_runs) log?.debug(`no check runs on \`${branch}\`: ${repo_url}`);
+				} else {
+					ci_failures++;
+					log?.error(`failed to fetch CI status (${fetched.status}): ${repo_url}`);
+				}
+			} catch (err) {
+				const reason = to_failure_reason(err);
+				ci_failures++;
+				log?.error(`failed to fetch CI status (${reason}): ${repo_url}`);
 			}
 		}
 
 		// pull requests
 		await wait(delay);
-		const pull_requests = await fetch_github_pull_requests(repo_info, {
-			cache,
-			log,
-			token,
-			api_version: github_api_version,
-			fetch
-		});
-		if (!pull_requests) log?.error('failed to fetch pull requests: ' + repo_url);
+		requests++;
+		let pull_requests: GithubPullRequests | null = null;
+		try {
+			pull_requests = await fetch_github_pull_requests(repo_info, {
+				cache,
+				log,
+				token,
+				api_version: github_api_version,
+				fetch
+			});
+			if (!pull_requests) {
+				pull_request_failures++;
+				log?.error(`failed to fetch pull requests: ${repo_url}`);
+			}
+		} catch (err) {
+			const reason = to_failure_reason(err);
+			pull_request_failures++;
+			log?.error(`failed to fetch pull requests (${reason}): ${repo_url}`);
+		}
 
 		repos.push({
 			library_json,
@@ -95,5 +126,29 @@ export const fetch_repo_data = async (options: FetchRepoDataOptions): Promise<Ar
 			pull_requests
 		});
 	}
+
+	const failures = ci_failures + pull_request_failures;
+	if (failures > 0) {
+		if (failures === requests) {
+			throw new TaskError('not generating the site data: every GitHub request failed');
+		}
+		const lacks: Array<string> = [];
+		if (ci_failures > 0) lacks.push(`CI status (${ci_failures})`);
+		if (pull_request_failures > 0) lacks.push(`pull requests (${pull_request_failures})`);
+		log?.warn(
+			`${failures} of ${requests} GitHub requests failed, so the site lacks: ${lacks.join(', ')}`
+		);
+	}
 	return repos;
+};
+
+/**
+ * Why one request failed: the network, which `fetch` reports as a `TypeError`, or a body that
+ * isn't JSON or has an unexpected shape. Rethrows anything else, which ends the whole fetch.
+ */
+const to_failure_reason = (err: unknown): string => {
+	if (err instanceof TypeError || err instanceof SyntaxError || err instanceof SchemaError) {
+		return format_error_detail(err);
+	}
+	throw err;
 };

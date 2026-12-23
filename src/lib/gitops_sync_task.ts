@@ -2,6 +2,7 @@ import { TaskError, type Task } from '@fuzdev/gro';
 import * as s from '@fuzdev/fuz_schema/schema.ts';
 import { meta } from '@fuzdev/fuz_schema/meta.ts';
 import { format_file } from '@fuzdev/gro/format_file.ts';
+import { repo_url_github_owner } from '@fuzdev/fuz_util/package_helpers.ts';
 import { posix_join, posix_resolve } from '@fuzdev/fuz_util/path.ts';
 import { print_path } from '@fuzdev/gro/paths.ts';
 import type { Env } from '@fuzdev/gro/env.ts';
@@ -19,7 +20,12 @@ import { create_fs_fetch_value_cache } from './fs_fetch_value_cache.ts';
 import { read_path_if_exists, write_path } from './fs_path_helpers.ts';
 import type { GitopsConfig } from './gitops_config.ts';
 import { resolve_gitops_repos, type GitopsTaskDeps } from './gitops_task_helpers.ts';
-import { local_repos_load, local_repos_resolve, type LocalRepoPath } from './local_repo.ts';
+import {
+	local_repos_load,
+	local_repos_resolve,
+	manifest_is_absent_or_dev_root,
+	type LocalRepoPath
+} from './local_repo.ts';
 import { local_repo_load_with_library, type LocalRepoWithLibrary } from './local_repo_library.ts';
 import { load_repos_status, to_repos_command } from './repos_status_load.ts';
 import { check_gen_readiness } from './repo_readiness.ts';
@@ -76,8 +82,9 @@ export interface GitopsSyncTaskDeps extends GitopsTaskDeps {
  * Makes the task that generates the dashboard's site data (`repos.json` and `repos.ts`) from
  * each configured repo's working tree and its GitHub CI status and pull requests, then runs
  * `gen` when `repos.json` changed. It never moves a repo, and refuses one that isn't ready to
- * generate from (`check_gen_readiness`). It also refuses one without the installed dependencies
- * the library analysis reads.
+ * generate from (`check_gen_readiness`). It also refuses one that isn't on GitHub, or without the
+ * installed dependencies the library analysis reads. When every GitHub request failed it fails
+ * too, leaving the site data as it was.
  *
  * Its `repos` fetches, running git against the remotes with the user's ssh agent and
  * credential helpers, so pass that program the whole environment.
@@ -268,8 +275,8 @@ const create_gitops_sync_deps = ({
  *
  * 1. resolves the config's repos from local refs (`resolve_gitops_repos`)
  * 2. refuses, before any network, a repo that isn't ready to generate from
- *    (`check_gen_readiness`), or that lacks the installed dependencies the library analysis
- *    reads, which `allow_dirty` doesn't excuse
+ *    (`check_gen_readiness`), that isn't on GitHub, or that lacks the installed dependencies the
+ *    library analysis reads; `allow_dirty` excuses neither of the last two
  * 3. reads `SECRET_GITHUB_API_TOKEN`
  * 4. fetches the repos from origin, then resolves them and checks their readiness again
  * 5. loads each repo as it sits, with its library
@@ -277,8 +284,8 @@ const create_gitops_sync_deps = ({
  * With `check` it stops after step 2: it logs the warnings, and throws if that step refuses.
  *
  * @returns the loaded repos and the token, or `null` when `check` passed
- * @throws {TaskError} if resolving, fetching, or loading fails, a repo isn't ready or lacks its
- * dependencies, or the token is missing
+ * @throws {TaskError} if resolving, fetching, or loading fails, a repo isn't ready, isn't on GitHub,
+ * or lacks its dependencies, or the token is missing
  * @nodocs
  */
 export const prepare_gitops_sync = async (
@@ -307,6 +314,13 @@ export const prepare_gitops_sync = async (
 	const setup = await check_analysis_setup({ local_repo_paths, exists, read_file });
 	const refusals: Array<string> = [];
 	if (!local.ok) refusals.push(local.message);
+	const not_on_github = local_repo_paths.filter((r) => repo_url_github_owner(r.repo_url) === null);
+	if (not_on_github.length > 0) {
+		const lines = not_on_github.map((r) => `${r.repo_name}: ${r.repo_url}`);
+		refusals.push(
+			`not generating the site data: these repos aren't on GitHub:\n  ${lines.join('\n  ')}`
+		);
+	}
 	if (!setup.ok) refusals.push(setup.message);
 	if (check) {
 		log_gen_warnings(local.warnings, log);
@@ -350,7 +364,7 @@ const log_gen_warnings = (warnings: Array<string>, log: Logger): void => {
 };
 
 /**
- * Refuses each repo with a `package.json` whose dependencies the library analysis couldn't
+ * Refuses each npm repo whose dependencies the library analysis couldn't
  * read (`analysis_setup_gap`), since it would read their types as `any`. gro can cache the
  * analysis at `.gro/library.json` keyed on the repo's commit, so a degraded one can outlive
  * the fix until the repo's next commit.
@@ -381,15 +395,22 @@ const check_analysis_setup = async (options: {
  * `node_modules`, or, when its `tsconfig.json` extends `$app/tsconfig`, SvelteKit's generated
  * `node_modules/$app/tsconfig.json` (written by `svelte-kit sync`, which `gro sync` runs). The
  * second lives inside the first, so a repo without `node_modules` reports only that, with both
- * fixes when it needs both. `null` when nothing is missing, or for a repo without a
- * `package.json`.
+ * fixes when it needs both. `null` when nothing is missing, or for a repo that's never analyzed:
+ * one without a `package.json`, or one `local_repo_load` loads as a `cargo` repo.
  */
 const analysis_setup_gap = async (
 	repo_dir: string,
 	exists: GitopsSyncDeps['exists'],
 	read_file: GitopsSyncDeps['read_file']
 ): Promise<{ missing: string; fix: string } | null> => {
-	if (!(await exists(posix_join(repo_dir, 'package.json')))) return null;
+	const package_json_path = posix_join(repo_dir, 'package.json');
+	if (!(await exists(package_json_path))) return null;
+	if (
+		(await exists(posix_join(repo_dir, 'Cargo.toml'))) &&
+		manifest_is_absent_or_dev_root(await read_file(package_json_path))
+	) {
+		return null;
+	}
 	const tsconfig_path = posix_join(repo_dir, 'tsconfig.json');
 	const extends_kit =
 		(await exists(tsconfig_path)) && (await read_file(tsconfig_path)).includes('$app/tsconfig');

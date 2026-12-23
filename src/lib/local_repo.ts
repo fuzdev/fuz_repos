@@ -178,15 +178,18 @@ export const local_repo_load = async (
 /** The error for a repo whose `package.json` or library can't be loaded, naming the repo. */
 export const to_local_repo_load_error = (local_repo_path: LocalRepoPath, err: unknown): TaskError =>
 	new TaskError(
-		`Failed to load library metadata for repo "${local_repo_path.repo_name}" in ${local_repo_path.repo_dir}: ${format_error_detail(err)}`
+		`Failed to load repo "${local_repo_path.repo_name}" in ${local_repo_path.repo_dir}: ${format_error_detail(err)}`
 	);
 
 /**
  * Whether a repo has no `package.json`, or one that's `private` with no
  * `version`: a development root that never publishes. A malformed manifest is
  * neither, so the npm loader reports it.
+ *
+ * @param manifest - the text of the repo's `package.json`, or `null` when it has none
+ * @nodocs
  */
-const manifest_is_absent_or_dev_root = (manifest: string | null): boolean => {
+export const manifest_is_absent_or_dev_root = (manifest: string | null): boolean => {
 	if (manifest === null) return true;
 	let parsed: unknown;
 	try {

@@ -117,18 +117,15 @@ describe('local_repo_load', () => {
 		}
 	});
 
-	test('a repo with neither package.json nor Cargo.toml still fails as a metadata-load error', async () => {
+	test('a repo with neither package.json nor Cargo.toml fails to load', async () => {
 		const dir = mkdtempSync(join(tmpdir(), 'gitops-empty-'));
 		try {
 			const local_repo_path = temp_local_repo_path(dir);
 			await assert_rejects(
 				() => local_repo_load_with_library(library_deps, local_repo_path),
-				/Failed to load library metadata/
+				/Failed to load repo/
 			);
-			await assert_rejects(
-				() => local_repo_load(fs_paths, local_repo_path),
-				/Failed to load library metadata/
-			);
+			await assert_rejects(() => local_repo_load(fs_paths, local_repo_path), /Failed to load repo/);
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}
@@ -171,13 +168,13 @@ describe('local_repo_load without modules', () => {
 		}
 	});
 
-	test('fails a package.json without a version and no Cargo.toml as a metadata-load error', async () => {
+	test('fails a package.json without a version and no Cargo.toml', async () => {
 		const dir = mkdtempSync(join(tmpdir(), 'gitops-npm-'));
 		try {
 			write_npm_repo(dir, { name: '@test/npm_repo', repository: 'https://github.com/test/x' });
 			await assert_rejects(
 				() => local_repo_load(fs_paths, temp_local_repo_path(dir, 'npm_repo')),
-				/Failed to load library metadata for repo "npm_repo".*missing `version`/
+				/Failed to load repo "npm_repo".*missing `version`/
 			);
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
@@ -193,7 +190,7 @@ describe('local_repo_load without modules', () => {
 			assert.strictEqual(repo.package_json.name, '@test/npm_repo');
 			await assert_rejects(
 				() => local_repo_load_with_library(library_deps, local_repo_path),
-				/Failed to load library metadata for repo "npm_repo".*no `repository` URL/
+				/Failed to load repo "npm_repo".*no `repository` URL/
 			);
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
@@ -219,7 +216,7 @@ describe('local_repos_load', () => {
 			assert.include(err.message, 'bad-a: ');
 			assert.include(err.message, 'bad-b: ');
 			assert.notInclude(err.message, 'ok: ');
-			assert.include(err.message, 'Failed to load library metadata');
+			assert.include(err.message, 'Failed to load repo');
 		} finally {
 			rmSync(root, { recursive: true, force: true });
 		}

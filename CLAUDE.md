@@ -430,8 +430,9 @@ a branch, pulls, or installs:
    extends — naming the fix (`npm install`, `gro sync`, or both, in that
    repo): external types would read as `any`, and gro can cache the analysis at
    `.gro/library.json` keyed on the commit, so the degraded library can
-   outlive the fix. `--allow_dirty` doesn't reach this refusal. `--check`
-   stops here: it logs the report and exits non-zero when a real run would
+   outlive the fix. And it refuses a repo that isn't on GitHub, whose CI and
+   pull requests it can't read. `--allow_dirty` doesn't reach these two
+   refusals. `--check` stops here: it logs the report and exits non-zero when a real run would
    refuse — no fetch, no token, nothing written
 3. Reads `SECRET_GITHUB_API_TOKEN`
 4. Fetches the repos from origin (`repos status <keys…> --fetch --json`) and
@@ -440,7 +441,9 @@ a branch, pulls, or installs:
    fetch (the last fetch's view stands)
 5. Loads each repo's library, fetches GitHub data (CI, PRs), and writes
    `repos.json` + `repos.ts` (running `gro gen` when `repos.json` changed),
-   then updates the fetch cache
+   then updates the fetch cache. A failed GitHub request is logged and leaves
+   that data `null`, with a warning at the end that counts them. When every
+   request failed, or one got a 401 or 429, it fails and writes neither file
 
 ### Data fetching
 

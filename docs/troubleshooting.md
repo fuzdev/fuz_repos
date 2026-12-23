@@ -120,6 +120,26 @@ dependencies (another `library_load_from_repo` caller, or an older
 fuz_repos) stays at its commit: if the dashboard shows `any` for a repo whose
 dependencies are installed, delete it and run `gro task src/tasks/gitops_sync.task.ts` again.
 
+### "not generating the site data: these repos aren't on GitHub"
+
+`gitops_sync` reads each repo's CI and pull requests from GitHub, so it refuses
+a repo whose registry `url` is on another host, before any fetch. Each line
+names the repo and its URL. Take it out of `gitops.config.ts`, or fix its `url`
+in `repos.toml` if it's wrong. `--allow_dirty` doesn't reach this refusal, and
+`gro task src/tasks/gitops_sync.task.ts --check` reports it too.
+
+### "not generating the site data: every GitHub request failed"
+
+`gitops_sync` got no usable answer from GitHub — offline, GitHub down, or a
+token that can't read the repos — so it leaves `repos.json` and `repos.ts` as
+they were. The errors logged above it name each failed request. Fix the cause
+and run it again.
+
+When only some requests failed, it writes the files and ends with a warning,
+"… GitHub requests failed, so the site lacks: …". The dashboard then shows no
+CI mark or pull requests for the repos the errors name, even where CI is
+failing, so run it again before you publish the site.
+
 ### "couldn't read the registry, so nothing was changed"
 
 The step asks npm (`npm view <pkg>@<version>`) whether each publishable

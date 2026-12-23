@@ -1,14 +1,21 @@
-import { assert, describe, test } from 'vitest';
+import { assert, describe, test, vi } from 'vitest';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import * as s from '@fuzdev/fuz_schema/schema.ts';
 import { assert_rejects } from '@fuzdev/fuz_util/testing.ts';
 import type { ExportValue } from '@fuzdev/fuz_util/package_json.ts';
 import { TaskError } from '@fuzdev/gro';
+import { fs } from '@fuzdev/gro/fs.ts';
+import { create_fs_paths, type FsPaths } from '@fuzdev/gro/fs_paths.ts';
 
 import type { GitopsConfig } from '#lib/gitops_config.ts';
 import {
+	create_gitops_sync_task,
 	prepare_gitops_sync,
 	serialize_repos_json,
-	type GitopsSyncDeps
+	type GitopsSyncDeps,
+	type GitopsSyncTaskDeps
 } from '#lib/gitops_sync_task.ts';
 import { fetch_repo_data } from '#lib/fetch_repo_data.ts';
 import { GithubPullRequests } from '#lib/github.ts';
@@ -19,6 +26,7 @@ import {
 	AT_REST,
 	create_mock_repo_with_library,
 	create_mock_repos_entry,
+	create_mock_repos_report,
 	create_ready_repos_ops,
 	create_stream_log,
 	entry_with
@@ -262,6 +270,59 @@ describe('prepare_gitops_sync', () => {
 	});
 });
 
+describe('prepare_gitops_sync on a repo that is not on GitHub', () => {
+	const url = 'https://codeberg.org/test/repo_b';
+	const local = { repo_b: create_mock_repos_entry({ key: 'repo_b', url }) };
+	const refusal = `not generating the site data: these repos aren't on GitHub:\n  repo_b: ${url}`;
+
+	test.each([false, true])(
+		'refuses it before any network, naming it (check: %s)',
+		async (check) => {
+			const { deps, steps } = create_recording_deps({ local });
+			const err = await assert_rejects(() =>
+				prepare_gitops_sync({ config: CONFIG, check, log: create_stream_log() }, deps)
+			);
+			assert.ok(err instanceof TaskError);
+			assert.strictEqual(err.message, refusal);
+			assert.deepEqual(steps, ['repos status']);
+		}
+	);
+
+	test('--allow_dirty still refuses it, beside a missing dependency', async () => {
+		const { deps } = create_recording_deps({ local, missing: ['/test/repo_a/node_modules'] });
+		const err = await assert_rejects(() =>
+			prepare_gitops_sync({ config: CONFIG, allow_dirty: true, log: create_stream_log() }, deps)
+		);
+		assert.include(err.message, refusal);
+		assert.include(err.message, 'repo_a: no `node_modules`');
+	});
+});
+
+// a `cargo` repo is never analyzed, and `local_repo_load` decides which repos are
+describe('prepare_gitops_sync on a repo with a Cargo.toml and no node_modules', () => {
+	const prepare_with = (package_json: string, cargo_toml = true) => {
+		const { deps } = create_recording_deps({
+			missing: ['/test/repo_a/node_modules'],
+			files: {
+				'/test/repo_a/package.json': package_json,
+				...(cargo_toml ? { '/test/repo_a/Cargo.toml': '[workspace]\n' } : null)
+			}
+		});
+		return prepare_gitops_sync({ config: CONFIG, log: create_stream_log() }, deps);
+	};
+
+	test('a private package.json with no version is not refused', async () => {
+		assert.ok(await prepare_with('{"name": "a", "private": true}'));
+	});
+
+	test('a package.json that loads as an npm repo is refused', async () => {
+		const missing = /repo_a: no `node_modules`/;
+		await assert_rejects(() => prepare_with('{"private": true, "version": "0.1.0"}'), missing);
+		await assert_rejects(() => prepare_with('{"version": "0.1.0"}'), missing);
+		await assert_rejects(() => prepare_with('{"private": true}', false), missing);
+	});
+});
+
 describe('prepare_gitops_sync --check', () => {
 	test('reports from local refs alone: no token, no fetch, no load', async () => {
 		const behind = create_mock_repos_entry({
@@ -377,7 +438,7 @@ describe('serialize_repos_json', () => {
 			local_repos: [repo],
 			delay: 0,
 			fetch: async (input) =>
-				String(input instanceof Request ? input.url : input).endsWith('/pulls')
+				new URL(input instanceof Request ? input.url : input).pathname.endsWith('/pulls')
 					? pulls
 						? json_response(pulls)
 						: new Response('', { status: 500 })
@@ -448,5 +509,82 @@ describe('serialize_repos_json', () => {
 			])
 		);
 		assert.deepEqual(written.library_json.source_json.modules, [{ path: 'a.ts' }]);
+	});
+});
+
+describe('create_gitops_sync_task', () => {
+	/** Runs the task on a temp host project over one cargo repo, with `fetch` for the global. */
+	const run_with_fetch = async (fetch: typeof globalThis.fetch) => {
+		const root = mkdtempSync(join(tmpdir(), 'gitops-sync-'));
+		vi.stubGlobal('fetch', fetch);
+		try {
+			writeFileSync(join(root, 'package.json'), '{"name": "host", "version": "0.0.1"}');
+			writeFileSync(join(root, 'repos.json'), 'before');
+			mkdirSync(join(root, 'a'));
+			writeFileSync(join(root, 'a/Cargo.toml'), '[package]\nname = "a"\n');
+
+			const base = create_fs_paths(fs);
+			const project = (await base.open_dir_path(root))!;
+			const open_path: FsPaths['open_path'] = (path) => base.open_path(resolve(root, path));
+			const report = create_mock_repos_report([create_mock_repos_entry({ key: 'a' })], {
+				workspace: root
+			});
+			const invoked: Array<string> = [];
+			const task = create_gitops_sync_task(
+				() =>
+					({
+						config: { repos: ['a'] },
+						fs_paths: { ...base, project, open_path },
+						repos: {
+							out: async () => ({
+								kind: 'exited',
+								code: 0,
+								stdout: JSON.stringify(report),
+								stderr: ''
+							})
+						},
+						env: { get: () => 'token' }
+					}) as unknown as GitopsSyncTaskDeps
+			);
+			const log = create_stream_log();
+			let error: unknown;
+			try {
+				await task.run({
+					task_args: { outdir: root, check: false, allow_dirty: false },
+					log,
+					invoke_task: async (name: string) => {
+						invoked.push(name);
+					}
+				} as unknown as Parameters<typeof task.run>[0]);
+			} catch (err) {
+				error = err;
+			}
+			return { error, invoked, log, repos_json: readFileSync(join(root, 'repos.json'), 'utf8') };
+		} finally {
+			vi.unstubAllGlobals();
+			rmSync(root, { recursive: true, force: true });
+		}
+	};
+
+	test('writes repos.json and runs gen', async () => {
+		const { error, invoked, repos_json } = await run_with_fetch(async (input) =>
+			(input as Request).url.includes('/pulls')
+				? Response.json([])
+				: Response.json({ total_count: 0, check_runs: [] })
+		);
+		assert.isUndefined(error);
+		assert.deepEqual(JSON.parse(repos_json)[0].pull_requests, []);
+		assert.deepEqual(invoked, ['gen']);
+	});
+
+	test('fails and leaves repos.json alone when every GitHub request failed', async () => {
+		const { error, invoked, log, repos_json } = await run_with_fetch(async () => {
+			throw new TypeError('fetch failed');
+		});
+		assert.strictEqual(repos_json, 'before');
+		assert.deepEqual(invoked, []);
+		assert.ok(error instanceof TaskError);
+		assert.strictEqual(error.message, 'not generating the site data: every GitHub request failed');
+		assert.include(log.stderr.join('\n'), 'failed to fetch pull requests (fetch failed)');
 	});
 });

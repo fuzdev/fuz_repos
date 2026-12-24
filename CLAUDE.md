@@ -398,10 +398,9 @@ npm wait through `NpmRegistryDeps` with a fake registry and clock.
 Each module's tests are `src/test/<module>.test.ts`, split by aspect where one
 file would sprawl (`repo_readiness.publish.test.ts`,
 `local_repo.resolve.test.ts`). The task tests (`gitops_release.test.ts`,
-`gitops_sync.test.ts`, `gitops_run.test.ts`, …) drive a task's `run_*`
+`gitops_sync.test.ts`, `gitops_validate.test.ts`, …) drive a task's `run_*`
 function (`prepare_gitops_sync` for sync) through its injected `Gitops*Deps`,
 which is where the order of reads, gates, and writes is pinned.
-`gitops_validate` has no such function and no test file.
 
 ### Fixture Testing
 

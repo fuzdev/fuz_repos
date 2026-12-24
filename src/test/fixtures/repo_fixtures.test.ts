@@ -1,31 +1,9 @@
 import { describe, test, assert } from 'vitest';
 
 import { generate_publishing_plan, type PublishingPlan } from '#lib/publishing_plan.ts';
-import { basic_publishing } from './repo_fixtures/basic_publishing.ts';
-import { deep_cascade } from './repo_fixtures/deep_cascade.ts';
-import { circular_dev_deps } from './repo_fixtures/circular_dev_deps.ts';
-import { private_packages } from './repo_fixtures/private_packages.ts';
-import { major_bumps } from './repo_fixtures/major_bumps.ts';
-import { peer_deps_only } from './repo_fixtures/peer_deps_only.ts';
-import { circular_prod_deps_error } from './repo_fixtures/circular_prod_deps_error.ts';
-import { isolated_packages } from './repo_fixtures/isolated_packages.ts';
-import { multiple_dep_types } from './repo_fixtures/multiple_dep_types.ts';
-import { fixture_to_local_repos } from './load_repo_fixtures.ts';
+import { fixture_to_local_repos, REPO_FIXTURES } from './load_repo_fixtures.ts';
 import { create_fixture_changeset_ops } from './mock_changeset_operations.ts';
 import type { RepoFixtureSet, RepoFixtureExpectedVersionChange } from './repo_fixture_types.ts';
-
-// All fixtures to test
-const FIXTURES = [
-	basic_publishing,
-	deep_cascade,
-	circular_dev_deps,
-	private_packages,
-	major_bumps,
-	peer_deps_only,
-	circular_prod_deps_error,
-	isolated_packages,
-	multiple_dep_types
-];
 
 /**
  * Validates version changes match expected outcomes
@@ -204,7 +182,7 @@ const test_fixture = async (fixture: RepoFixtureSet): Promise<void> => {
 
 // Run tests for all fixtures
 describe('repo fixtures', () => {
-	for (const fixture of FIXTURES) {
+	for (const fixture of REPO_FIXTURES) {
 		test(fixture.name, async () => {
 			await test_fixture(fixture);
 		});

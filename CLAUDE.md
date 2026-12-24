@@ -409,9 +409,9 @@ The fixture system builds `LocalRepo`s in memory from fixture data, with mock
 operations standing in for git, npm, and the fs:
 
 1. Define fixture data with expected outcomes in `src/test/fixtures/repo_fixtures/*.ts`
-2. Add it to `FIXTURES` in both `src/test/fixtures/check.test.ts` and
-   `src/test/fixtures/repo_fixtures.test.ts` (per-fixture assertions on the
-   generated plan)
+2. Add it to `REPO_FIXTURES` in `src/test/fixtures/load_repo_fixtures.ts`, which
+   `check.test.ts` and `repo_fixtures.test.ts` both run (per-fixture assertions
+   on the generated plan)
 3. Run `gro test src/test/fixtures/` to validate the plan and release
    step against expected outcomes
 

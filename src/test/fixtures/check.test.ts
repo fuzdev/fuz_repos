@@ -4,40 +4,17 @@ import { validate_dependency_graph } from '#lib/graph_validation.ts';
 import { generate_publishing_plan } from '#lib/publishing_plan.ts';
 import { to_release_state } from '#lib/release_state.ts';
 import { create_fixture_gitops_ops } from './mock_operations.ts';
-import { fixture_to_local_repos } from './load_repo_fixtures.ts';
+import { fixture_to_local_repos, REPO_FIXTURES } from './load_repo_fixtures.ts';
 import type { LocalRepo } from '#lib/local_repo.ts';
 import { basic_publishing } from './repo_fixtures/basic_publishing.ts';
-import { deep_cascade } from './repo_fixtures/deep_cascade.ts';
-import { circular_dev_deps } from './repo_fixtures/circular_dev_deps.ts';
-import { three_way_dev_cycle } from './repo_fixtures/three_way_dev_cycle.ts';
-import { private_packages } from './repo_fixtures/private_packages.ts';
-import { major_bumps } from './repo_fixtures/major_bumps.ts';
-import { peer_deps_only } from './repo_fixtures/peer_deps_only.ts';
-import { circular_prod_deps_error } from './repo_fixtures/circular_prod_deps_error.ts';
-import { isolated_packages } from './repo_fixtures/isolated_packages.ts';
-import { multiple_dep_types } from './repo_fixtures/multiple_dep_types.ts';
 import type { RepoFixtureSet } from './repo_fixture_types.ts';
 import { assert_order, assert_version_changes, assert_messages } from './helpers.ts';
 
-// All fixture sets
-const FIXTURES: Array<RepoFixtureSet> = [
-	basic_publishing,
-	deep_cascade,
-	circular_dev_deps,
-	three_way_dev_cycle,
-	private_packages,
-	major_bumps,
-	peer_deps_only,
-	circular_prod_deps_error,
-	isolated_packages,
-	multiple_dep_types
-];
-
 // Categorize fixtures by type
-const SUCCESS_FIXTURES = FIXTURES.filter(
+const SUCCESS_FIXTURES = REPO_FIXTURES.filter(
 	(f) => !f.expected_outcomes.errors || f.expected_outcomes.errors.length === 0
 );
-const ERROR_FIXTURES = FIXTURES.filter(
+const ERROR_FIXTURES = REPO_FIXTURES.filter(
 	(f) => f.expected_outcomes.errors && f.expected_outcomes.errors.length > 0
 );
 

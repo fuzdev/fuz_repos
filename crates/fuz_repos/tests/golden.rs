@@ -7,8 +7,8 @@
 //! `UPDATE_GOLDEN=1 cargo test --test golden`, and bump
 //! `STATUS_FORMAT_VERSION` (and with it `SYNC_FORMAT_VERSION` and
 //! `PUSH_FORMAT_VERSION`, whose documents embed the status report) when the
-//! change breaks the shape; a change to the sync or push document alone
-//! bumps its own version.
+//! change moves the shape at all, new fields and variants included; a change
+//! to the sync or push document alone bumps its own version.
 //!
 //! Every report `docs` builds is checked for its structure (`invariants`): no
 //! shape a report can't have, whatever `classify` decides — the integration
@@ -89,7 +89,7 @@ fn assert_golden(name: &str, doc: &impl Serialize) {
     if let Some(at) = first_difference(&golden, &actual, String::new()) {
         panic!(
             "{} drifted from the serialized document at `{at}`: if the change is intended, \
-             regenerate with `UPDATE_GOLDEN=1 cargo test --test golden`, and bump STATUS_FORMAT_VERSION, SYNC_FORMAT_VERSION, or PUSH_FORMAT_VERSION if it breaks the shape",
+             regenerate with `UPDATE_GOLDEN=1 cargo test --test golden`, and bump STATUS_FORMAT_VERSION, SYNC_FORMAT_VERSION, or PUSH_FORMAT_VERSION if it moves the shape at all, new fields and variants included",
             path.display()
         );
     }

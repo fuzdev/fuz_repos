@@ -9,8 +9,7 @@ It has two halves: TS Gro tasks (`gitops_*`) and a dashboard, published to npm,
 and the Rust `repos` tool under `crates/`, which is installed from a checkout
 and which every task runs to read git state. It's pre-1.0 and in use.
 
-Conventions and the standing rules on versions, dependencies, publishing and
-pushing are in the [fuz-stack skill](https://docs.fuz.dev/skills/fuz-stack).
+Conventions and standing rules: the [fuz-stack skill](https://docs.fuz.dev/skills/fuz-stack).
 
 ```bash
 gro check  # typecheck, test, gen and format checks: the TS half alone

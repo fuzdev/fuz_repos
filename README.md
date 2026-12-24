@@ -105,7 +105,7 @@ gitops.config.ts (registry keys) → repos status --json → local repos → Git
 - **Fixture testing**: In-memory fixture repos with expected publishing outcomes
 - **Changeset-driven**: Automatic version bumps and dependency updates
 
-See [CLAUDE.md](CLAUDE.md#architecture) for detailed documentation.
+See [CLAUDE.md](CLAUDE.md#architecture) for the main modules and the rules between them.
 
 ## Quick Start
 
@@ -194,7 +194,7 @@ repos push            # push the branch checked out here, as a fast-forward (reb
 
 **Documentation:**
 
-- [CLAUDE.md](CLAUDE.md) - Architecture, commands, testing patterns
+- [CLAUDE.md](CLAUDE.md) - Scope, architecture, testing patterns
 - [fuz-stack skill](https://docs.fuz.dev/skills/fuz-stack) - Coding conventions shared across the Fuz stack
 - [docs/publishing.md](docs/publishing.md) - The release step, changeset
   semantics, examples

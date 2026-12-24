@@ -12,6 +12,7 @@ and the plan behind them.
 - [Readiness](#readiness)
 - [Planning Algorithms](#planning-algorithms)
 - [Private Packages](#private-packages)
+- [Peer Dependency Ranges](#peer-dependency-ranges)
 - [Workflows](#workflows)
 - [Examples](#examples)
 
@@ -305,6 +306,29 @@ Packages with `"private": true` in package.json never publish:
   since that changeset can't be published
 - Dependents can still publish normally
 - Use for internal tools, test utilities, dev-only packages, and sites
+
+## Peer Dependency Ranges
+
+For packages you control, use `>=` instead of `^` for peer dependencies, and
+keep `^` for third-party ones:
+
+```json
+"peerDependencies": {
+  "@my/core": ">=0.38.0",
+  "svelte": "^5"
+}
+```
+
+- `^0.37.0` means `>=0.37.0 <0.38.0` in 0.x semver, so it excludes the next
+  minor. When you publish `@my/core@0.38.0`, a package that still names
+  `^0.37.0` as its peer conflicts with it, and one that names `>=0.37.0`
+  doesn't. So publishing in sequence hits no npm peer resolution conflict, and
+  needs no `--legacy-peer-deps`.
+- You don't control when a third-party package makes a breaking change, so `^`
+  protects your users from an incompatible one.
+
+A rewrite keeps a range's prefix: `>=0.38.0` becomes `>=0.39.0`, and `^1.0.0`
+becomes `^1.1.0`.
 
 ## Workflows
 

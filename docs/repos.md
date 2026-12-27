@@ -64,12 +64,6 @@ repos push --new-branch      # the user's (refused under CLAUDECODE): create the
 repos push --lfs-uploaded    # push a branch held for the Git LFS pointers it would send, once git lfs push origin <branch> has uploaded their objects
 repos --version              # the crate version, the commit the binary was built from, and each --json document's format version
 repos --registry <file> --root <dir> status # a registry kept outside the workspace
-
-cargo fmt --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features --document-private-items
-UPDATE_GOLDEN=1 cargo test --test golden # regenerate the --json golden fixtures in src/test/fixtures/repos_status/ (never hand-edit)
 ```
 
 ## Finding the registry
@@ -83,9 +77,7 @@ directory or regular file by `lstat` — a symlinked `.git`, or any other kind,
 makes no checkout and is passed over): there the root is the nearest directory
 above that checkout whose `repos.toml` is the same file (same device and
 inode, through symlinks; unreadable ones passed over). No git call discovery
-makes goes through a symlinked `.git`: none runs in a dir whose own `.git` is
-one, and git's own search stops below the nearest one above (its
-`GIT_CEILING_DIRECTORIES`; none runs when that dir's path holds a `:`).
+makes goes through a symlinked `.git`.
 
 So a registry kept in one of the workspace's own repos, with a `repos.toml`
 symlink to it at the workspace root, roots the workspace at the link's dir
@@ -97,19 +89,18 @@ root it, and a different registry above neither roots nor stops the search.
 A root found this way that is still in a checkout whose `origin` names one of
 the registry's entries (no link at the root yet, say) is refused
 (`root_in_entry`, exit `2`) — rooted there, a sync would clone the fleet into
-that checkout. So is one whose own `.git` is a symlink (by `lstat`;
-`root_git_symlink`, exit `2`): the repo there is no checkout to discovery, so
-no link above it roots the workspace, and git run there would follow the link
-— the symlink is read without git. A symlinked `.git` further up (a dotfiles
-repo's at `$HOME`, or the repo's when the registry sits in a subdirectory of
-it) is passed over, and the root runs — unless it is the nearest `.git` above
-the root (a FIFO or other special file skipped, as discovery skips it) and a `repos.toml` above its repo is the registry's file, as a link
-at the workspace root is for a registry kept in `meta/cfg/`: the symlink is
-what kept the walk from that link, so that is refused too (`root_git_symlink`).
-The gap left: a registry not linked above that repo (unlinked, or linked only
-from inside it) in a subdirectory of a repo whose `.git` is a symlink still runs from inside that subdirectory, and a sync there clones
-into the checkout — without running git through the symlink, it can't be told
-apart from a workspace under a dotfiles `$HOME`.
+that checkout. So is a root whose own `.git` is a symlink, or one where a
+symlinked `.git` further up is what kept the walk from a link to the same
+registry above it (`root_git_symlink`, exit `2`). Any other symlinked `.git`
+above the root, such as a dotfiles repo's at `$HOME`, is passed over, and the
+root runs.
+
+The gap left: a registry with no such link, in a subdirectory of a repo whose
+`.git` is a symlink, still runs from inside that subdirectory, and a sync there
+clones into the checkout. Without running git through the symlink, it can't be
+told apart from a workspace under a dotfiles `$HOME`. The rustdoc of
+`discover.rs` has the cases.
+
 `--registry` naming a file makes _its_ directory the root as given, with no
 search or check, unless `--root <dir>` names it; `--root` alone skips the
 check too.
@@ -360,10 +351,13 @@ registry's repo — `git send-pack` of the commit classified straight to the
 registry's SSH URL, never through `origin`, so no `insteadOf`,
 `pushInsteadOf`, or `remote.<url>` config written in the meantime can redirect
 it; under a lease on the fetched tip (`--force-with-lease=<ref>:<fetched>`),
-no tags or push options, SSH only — once the branch still reads as
-classified, origin's push URL (`git remote get-url --push --all`, `pushurl`
-and `pushInsteadOf` applied) is exactly the registry's repo over SSH, and the
-fetched tip is still an ancestor of the commit, the same count behind it.
+no tags or push options, SSH only — once the branch still reads as classified,
+origin's push URL (`git remote get-url --push --all`, `pushurl` and
+`pushInsteadOf` applied) is exactly the registry's repo over SSH, and the
+fetched tip is still an ancestor of the commit, the same count behind it. An
+archived entry is fetched and fast-forwarded like any owned one, but never
+pushed, since its host refuses writes: a branch ahead there is `needs_human`
+(`archived_ahead`).
 
 The lease is a compare-and-swap, never a force over unseen work: git refuses
 unless the remote's branch is exactly what the fetch saw, and the ancestor
@@ -421,7 +415,9 @@ messages, authors, and author dates, committed by whoever runs the tool
 ref, index, or working tree, and runs no hook. The committer is the identity
 you configured: with no `user.name` and `user.email` (in config or the
 environment), the rebase fails, saying to set them, rather than commit as the
-login and host name git would guess.
+login and host name git would guess. On a host that requires signed commits,
+the push after a rebase is refused (`push_failed`), and refused again by later
+runs until you sign the commits.
 
 So a conflict moves nothing and leaves no rebase in progress: nothing is ever
 resolved — no merge strategy option, `rerere` off, and no merge driver, the
@@ -497,17 +493,11 @@ branch other than the one checked out at a target: a branch behind is reported
 for `repos sync` to fast-forward.
 
 **A diverged branch is rebased, then pushed**, when it's one [sync
-rebases](#repos-sync) — the same branches, by the same rules. It's the same
-action, with the same guards and re-checks: the local-only commits are
-replayed onto the fetched tip, the branch and the target's checkout move to
-the replayed commits (`switch -C --no-overwrite-ignore`, in the target's own
-checkout — a linked worktree's too), and the new tip is pushed under the
-lease. Any other diverged branch reads `needs human`, by the same reasons
-(`diverged`, `diverged_published`, `diverged_merge`, `diverged_tagged`), and a
-conflict — or a local commit whose change origin already has — stops the
-rebase with nothing moved. A rebase is all `repos push` ever writes locally
-beyond its fetch and the remote-tracking ref a push records: the commit
-objects the replay makes, that one branch, and the checkout it's on.
+rebases](#repos-sync) — the same branches, by the same rules, with the same
+guards and re-checks, and the same reasons when it isn't. The checkout moved is
+the target's own, a linked worktree's too. A rebase is all `repos push` ever
+writes locally beyond its fetch and the remote-tracking ref a push records: the
+commit objects the replay makes, that one branch, and the checkout it's on.
 
 A rebase changes what the caller knew: the branch's commits are new ones, so
 commit ids read before the push are stale, and whatever was checked before it
@@ -587,21 +577,17 @@ agent's shell). So a rebase a conflict stopped exits `1` here, where
 `repos sync` exits `0` on the same: sync reports a branch left to a person,
 and a push reports a branch that wasn't pushed.
 
-`--json` prints its own
-versioned outcome report: the targets' entries after the fetch — the state
-the push acted on, not the state it left: a branch `rebased` or `pushed`
-still reads `diverged` or `ahead` there — and one outcome per target
-checkout. A rebase is `rebased` (`from`, the tip replaced;
-`to`, the new tip; `onto`, the fetched tip; and `push`: `pushed`,
-`already_there`, `held`, `push_failed`, or `failed`) or `rebase_refused`
-(`why`: `conflicts`, or `already_upstream` with the `commit`), as in sync's
-report; the commits replayed and the upstream commits under them are the
-branch's `diverged` relation in the entry (`ahead`, `behind`). A `no_upstream` outcome carries `why`, what
-`--new-branch` would do with the branch, read as that flag reads it:
-`creatable` (only without the flag, which creates it), `merged`,
-`default_gone`, or `other_upstream`. The hint the text prints after it words
-that reading. A branch the flag would create in an archived repo reads
-`needs_human` (`archived_ahead`) with or without it.
+`--json` prints its own versioned outcome report: the targets' entries after
+the fetch — the state the push acted on, not the state it left: a branch
+`rebased` or `pushed` still reads `diverged` or `ahead` there — and one
+outcome per target checkout. A rebase is `rebased` or `rebase_refused`, as in
+sync's report; the commits replayed and the upstream commits under them are
+the branch's `diverged` relation in the entry (`ahead`, `behind`). A
+`no_upstream` outcome carries `why`, what `--new-branch` would do with the
+branch, read as that flag reads it: `creatable` (only without the flag, which
+creates it), `merged`, `default_gone`, or `other_upstream`. The hint the text
+prints after it words that reading. A branch the flag would create in an
+archived repo reads `needs_human` (`archived_ahead`) with or without it.
 
 The rustdoc of `push.rs` has the details.
 
@@ -614,13 +600,11 @@ Permission rules hold in every permission mode but match a command's prefix
 alone, so a push spelled another way slips past them: guidance, not a
 boundary — the host's own rules are the floor.
 
-An agent's `repos push` may rebase its branch: when the registry's branch
-diverged (another machine, or another session, pushed to it meanwhile) and
-the checkout is clean, the push replays the agent's commits onto origin's and
-moves the checkout to them before pushing. The report's `rebased` line is the
-agent's cue that the commit ids it reported earlier are stale and that its
-checks ran on the old base. A dirty checkout holds it instead, exit `1`,
-saying to commit or `git stash -u` and push again.
+An agent's `repos push` may [rebase its branch first](#repos-push-the-gateway),
+when the registry's branch diverged (another machine, or another session,
+pushed to it meanwhile) and the checkout is clean. The report's `rebased` line
+is the agent's cue that the commit ids it reported earlier are stale and that
+its checks ran on the old base.
 
 ## Third-party references
 
@@ -767,9 +751,9 @@ codes), `targets.rs`, `registry_real.rs`, and `golden.rs` with its
 `unregistered`, `worktrees`).
 
 The tests need git 2.44 or newer on `PATH`, and Linux (`/proc`,
-`/etc/machine-id`). CI runs these fmt, clippy, and test commands (with
-`--locked`, and `--no-fail-fast` on tests) in the `rust` job of
-`.github/workflows/check.yml`, beside the gro check.
+`/etc/machine-id`). CI runs them, with the other cargo checks in
+[CLAUDE.md](../CLAUDE.md), in the `rust` job of `.github/workflows/check.yml`,
+beside the gro check.
 
 `src/test/fixtures/repos_status/*.json` are the `repos status --json`,
 `repos sync --json`, and `repos push --json` golden documents (report,
@@ -784,22 +768,9 @@ checked by parsing every status golden with its strict schemas
 (`src/test/repos_status.golden.test.ts`); the sync and push documents have
 no TS consumer yet.
 
-The goldens hold to these checks. Every report they build is checked for its
-structure (`crates/fuz_repos/tests/golden/invariants.rs`): keys and dirs
-unique, nothing read of an entry with no repo or a failed probe, the
-primary checkout first, an unasked reference's branches its local work
-alone, one default-branch reason at most, no session placed while busy
-detection is unavailable, relations that fit the clone's depth, and no
-fetch time beside a fetch that failed and emptied `FETCH_HEAD`. They re-derive none of
-`classify`'s decisions: the integration tests over real git pin those. And
-together the goldens cover every variant
-(`crates/fuz_repos/tests/golden/coverage.rs`): the status documents —
-both reports, `sessions.json`, and the status error documents — carry every
-variant of every closed enum the status report and its error document
-hold, in each place it can appear (each action's holds — a branch's, a
-refresh's, a clone's — their own enum), the sync and push documents
-every outcome of theirs and every way a rebase's push and its replay's
-refusal can go, and the sync document every hold sync can report. Each enum's
-variants are listed once, a list an exhaustive
-`match` checks, and the floor counts that list: a new variant fails to
-compile until it's listed, and fails the floor until a golden covers it.
+Every report the goldens build is checked for its structure, and together they
+cover every variant of every closed enum the documents carry
+(`crates/fuz_repos/tests/golden/`, whose rustdoc has the rules). Each enum's
+variants are listed once, a list an exhaustive `match` checks, and the
+coverage test counts that list: a new variant fails to compile until it's
+listed, and fails that test until a golden covers it.

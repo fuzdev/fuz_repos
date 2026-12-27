@@ -198,8 +198,7 @@ repos push            # push the branch checked out here, as a fast-forward (reb
 - [fuz-stack skill](https://docs.fuz.dev/skills/fuz-stack) - Coding conventions shared across the Fuz stack
 - [docs/publishing.md](docs/publishing.md) - The release step, changeset
   semantics, examples
-- [docs/troubleshooting.md](docs/troubleshooting.md) - Common errors and
-  debugging tips
+- [docs/troubleshooting.md](docs/troubleshooting.md) - Common errors and their fixes
 - [docs/repos.md](docs/repos.md) - The `repos` command reference
 
 Getting started as a dev? Start with [Gro](https://github.com/fuzdev/gro)

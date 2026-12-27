@@ -1,12 +1,11 @@
 # Troubleshooting
 
-Common errors, solutions, and debugging tips for fuz_repos.
+Common errors and their fixes for fuz_repos.
 
 ## Table of Contents
 
 - [Common Errors](#common-errors)
 - [Unexpected Behavior](#unexpected-behavior)
-- [Debugging Tips](#debugging-tips)
 
 ## Common Errors
 
@@ -294,36 +293,6 @@ files parses, or none that parses names the package. Check:
 3. Changeset references the correct package name
 4. Changeset has valid frontmatter format
 
-### "How does picking up a release work?"
-
-Each step derives the release from what it observes — changesets, each
-`package.json`, and what the registry shows — so there's nothing to resume
-and no state to go stale:
-
-1. `gro publish` consumes a package's changesets and puts its new version out
-2. The next step sees that version on the registry, so the package is
-   released: it rewrites the dependents still trailing it (with their
-   auto-changesets) and names the next wave
-3. A step that ran early, a release made by hand, or a wave whose step never
-   ran all come out the same: the dependents' ranges still trail the released
-   version, so the step rewrites them
-4. A failed `gro publish` leaves a dirty tree to undo or a release commit to
-   resume ([above](#after-a-failed-gro-publish)); publish that package again
-
-## Debugging Tips
-
-### View detailed dependency graph
-
-```bash
-gro task src/tasks/gitops_analyze.task.ts --format markdown --outfile deps.md
-```
-
-### Preview a step
-
-```bash
-gro task src/tasks/gitops_release.task.ts  # the rewrites it would commit and the wave it would name; writes nothing
-```
-
 ### Extra lines before the JSON on stdout
 
 Gro prints `[<task>] invoking <task>` and `[<task>] → <task> …` before running
@@ -333,11 +302,3 @@ report with `--outfile`, or skip the two lines (`tail -n +3` at the default
 log level). If `.svelte-kit` or SvelteKit's generated
 `node_modules/$app/tsconfig.json` is missing, gro runs `svelte-kit sync`
 first, and its output can land there too.
-
-### Check what changed since last publish
-
-```bash
-# In each repo
-git log --oneline
-ls .changeset/
-```

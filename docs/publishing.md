@@ -13,7 +13,7 @@ and the plan behind them.
 - [Planning Algorithms](#planning-algorithms)
 - [Private Packages](#private-packages)
 - [Peer Dependency Ranges](#peer-dependency-ranges)
-- [Workflows](#workflows)
+- [Output Formats](#output-formats)
 - [Examples](#examples)
 
 ## Quick Start
@@ -22,16 +22,19 @@ and the plan behind them.
 # 1. Fetch, fast-forward what's behind, push what's ahead (repos off their branch or dirty are yours to move)
 repos sync
 
-# 2. Validate configuration (writes nothing in git)
+# 2. Validate: the dependency analysis, the plan, and the CI check (writes nothing in git)
 gro task src/tasks/gitops_validate.task.ts
 
 # 3. Review the waves the release will publish in
 gro task src/tasks/gitops_plan.task.ts
 
-# 4. Step the release: rewrite released dependencies, name the wave to publish
+# 4. Preview the first step (commits nothing)
+gro task src/tasks/gitops_release.task.ts
+
+# 5. Step the release: rewrite released dependencies, name the wave to publish
 gro task src/tasks/gitops_release.task.ts --wetrun
 
-# 5. Publish the named wave yourself, inside one 2FA window, then step again
+# 6. Publish the named wave yourself, inside one 2FA window, then step again
 gro task src/tasks/gitops_release.task.ts --wetrun --wait
 ```
 
@@ -59,7 +62,7 @@ is safe to run any time:
    commit passes `npm ci` and `gro publish`'s install check. A dependent that
    republishes gets its auto-changeset in that commit too, when a prod/peer range
    moved. Only under `--wetrun`; without it the step says what it would write and
-   changes nothing.
+   commits nothing.
 4. **Name the wave.** It prints the commands for the packages to publish now —
    the plan's first wave, less any held — with a line that runs them all, and
    the later waves as a forecast.
@@ -158,8 +161,7 @@ left alone. When either version isn't `x.y.z` (a prerelease, `^2`,
 Every lagging range counts, not just ones a release in progress moves: the
 first step over a workspace rewrites each prod/peer range behind its
 dependency's current version — `>=` floors included — and auto-bumps the
-dependent, as the cascade always rewrote ranges when a dependency published.
-Protocol ranges (`file:`, `workspace:`, `npm:` aliases) never move.
+dependent. Protocol ranges (`file:`, `workspace:`, `npm:` aliases) never move.
 
 Whether a move is **breaking** is measured from the range's base version, not
 just from the dependency's own release: a dependent naming `^0.54.0` whose
@@ -274,24 +276,13 @@ errors, and the pass needs no iteration.
 
 ### Cycle Detection Strategy
 
-The system uses topological sort with dev dependency exclusion:
+The order is a topological sort on prod/peer dependencies only, so dependencies
+publish before dependents:
 
-- **Production/peer cycles**: Block publishing (error, must be resolved)
-  - These create impossible ordering: Package A depends on Package B which
-    depends on Package A
-  - Solution: Move one dependency to devDependencies or restructure
-- **Dev cycles**: Allowed and normal (reported as info, not a warning)
-  - Dev dependencies don't affect runtime, so cycles are safe
-  - Topological sort excludes dev deps (`exclude_dev=true`) to break these
-    cycles
-- **Order**: Computed via topological sort on prod/peer deps only
-  - Ensures dependencies publish before dependents
-  - Deterministic and reproducible
-- **Dependency priority**: When a package appears in multiple dependency types,
-  production/peer takes priority over dev
-
-This strategy enables practical multi-repo patterns (e.g., shared test
-utilities) while preventing runtime dependency issues.
+- **Production/peer cycles** block publishing: a plan error, resolved by moving
+  one dependency to `devDependencies` or restructuring
+- **Dev cycles** are allowed and normal, reported as info and not a warning,
+  such as shared test utilities
 
 ## Private Packages
 
@@ -330,33 +321,7 @@ keep `^` for third-party ones:
 A rewrite keeps a range's prefix: `>=0.38.0` becomes `>=0.39.0`, and `^1.0.0`
 becomes `^1.1.0`.
 
-## Workflows
-
-### Safe Validation Workflow
-
-Before a release, validate your configuration:
-
-```bash
-# 1. Fetch, fast-forward what's behind, push what's ahead, so the checks read the canonical branches
-repos sync
-
-# 2. Run comprehensive validation (writes nothing in git)
-gro task src/tasks/gitops_validate.task.ts
-
-# 3. Review analyze output
-gro task src/tasks/gitops_analyze.task.ts
-
-# 4. Review the plan's waves
-gro task src/tasks/gitops_plan.task.ts
-
-# 5. Preview the first step (writes nothing)
-gro task src/tasks/gitops_release.task.ts
-
-# 6. Step the release
-gro task src/tasks/gitops_release.task.ts --wetrun
-```
-
-### Output Formats
+## Output Formats
 
 Save analysis or plans to files for review:
 
@@ -366,13 +331,11 @@ gro task src/tasks/gitops_plan.task.ts --format markdown --outfile plan.md
 ```
 
 Without `--outfile`, a `--format json` or `markdown` report goes to stdout, and
-so do `gitops_run --format json`'s results. In those modes everything meant for
-a person goes to stderr instead: the task's log (the plan, the readiness block)
-and gro's own lines after the task. Gro prints two lines before a task runs
-(`[gitops_plan] invoking gitops_plan` and `[gitops_plan] → gitops_plan …`) that
-the task can't reach, so they still lead stdout; use `--outfile` for a file
-holding the document alone, or skip them when piping (`tail -n +3` at the
-default log level).
+so do `gitops_run --format json`'s results, with everything meant for a person
+on stderr. Gro's own lines before the task still lead stdout, so use `--outfile`
+for a file holding the document alone, or
+[skip them](troubleshooting.md#extra-lines-before-the-json-on-stdout) when
+piping.
 
 ## Examples
 

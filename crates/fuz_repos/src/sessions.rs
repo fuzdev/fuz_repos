@@ -822,7 +822,7 @@ fn is_decimal_of(s: &str, mut n: u64) -> bool {
     }
 }
 
-/// A lock reason as Claude Code's own parser reads it, a JavaScript regex:
+/// A lock reason as Claude Code's own parser reads it, a JS regex:
 ///
 /// ```text
 /// ^claude (?:agent|session) .{1,255} \(pid (\d{1,10})(?: start (.{1,255}))?\)$
@@ -858,7 +858,7 @@ pub(crate) fn claude_lock(reason: &str) -> Option<ClaudeLock<'_>> {
     })
 }
 
-/// Whether the JavaScript regex `.{1,255}` (no `u` flag) matches all of
+/// Whether the JS regex `.{1,255}` (no `u` flag) matches all of
 /// `s`: 1 to 255 UTF-16 code units, none a line terminator.
 fn is_js_dots(s: &str) -> bool {
     // a UTF-16 unit is at most 3 UTF-8 bytes, so a longer `s` is over 255

@@ -346,6 +346,7 @@ piping.
 cd my-package
 gro changeset
 # Follow prompts to describe changes
+git add .changeset
 git commit -m "add changeset"  # the step holds a repo with uncommitted changes
 
 # See what the step would do

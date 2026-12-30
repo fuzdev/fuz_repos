@@ -5,7 +5,12 @@
  */
 
 import type { LocalRepo } from './local_repo.ts';
-import { needs_update, to_range_update_bump } from './version_utils.ts';
+import {
+	is_exact_pin,
+	needs_update,
+	normalize_version_for_comparison,
+	to_range_update_bump
+} from './version_utils.ts';
 import type { DependencyUpdate, VersionChange } from './publishing_plan.ts';
 
 export type DependencySection = DependencyUpdate['type'];
@@ -63,6 +68,42 @@ export const to_dependency_updates = (
 		}
 	}
 	return updates;
+};
+
+/**
+ * The exact pins a release leaves behind: each range that pins a package to one version other
+ * than the one it will have after the release, as a sentence for the plan's notes, by dependent
+ * in `repos` order. A pin never moves (`needs_update`), so this is where a plan says so.
+ *
+ * @param targets - package versions after the release, by name
+ */
+export const describe_exact_pins = (
+	repos: ReadonlyArray<LocalRepo>,
+	targets: ReadonlyMap<string, string>
+): Array<string> => {
+	const lines: Array<string> = [];
+	for (const repo of repos) {
+		const pins: Map<string, string> = new Map();
+		for (const section of DEPENDENCY_SECTIONS) {
+			const deps = to_section_dependencies(repo, section);
+			if (!deps) continue;
+			for (const [dep_name, current_version] of deps) {
+				const new_version = targets.get(dep_name);
+				if (!new_version || !is_exact_pin(current_version)) continue;
+				if (normalize_version_for_comparison(current_version) === new_version) continue;
+				pins.set(
+					dep_name,
+					`${dep_name} at ${current_version.trim()} (${new_version} after this release)`
+				);
+			}
+		}
+		if (pins.size > 0) {
+			lines.push(
+				`${repo.package_json.name} pins ${[...pins.values()].join(', ')}: an exact pin is left as it is`
+			);
+		}
+	}
+	return lines;
 };
 
 /**

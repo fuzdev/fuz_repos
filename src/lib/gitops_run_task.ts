@@ -11,8 +11,11 @@ import type { SpawnProgram } from '@fuzdev/gro/spawn.ts';
 import { st } from '@fuzdev/fuz_util/print.ts';
 
 import { write_path } from './fs_path_helpers.ts';
-import type { GitopsConfig } from './gitops_config.ts';
-import { resolve_gitops_repos, type GitopsTaskDeps } from './gitops_task_helpers.ts';
+import {
+	refuse_gitops_config,
+	resolve_registry_repos,
+	type GitopsTaskDeps
+} from './gitops_task_helpers.ts';
 import { GITOPS_CONCURRENCY_DEFAULT } from './gitops_constants.ts';
 import type { ReposOperations } from './operations.ts';
 import { create_repos_operations } from './operations_defaults.ts';
@@ -105,8 +108,7 @@ export interface GitopsRunResult {
  * @nodocs
  */
 export interface GitopsRunDeps {
-	config: GitopsConfig;
-	/** Runs `repos status` to resolve the config's repos. */
+	/** Runs `repos status` to resolve the registry's repos. */
 	repos_ops: ReposOperations;
 	/** Runs `command` through `sh -c` in `cwd`, capturing its output. */
 	run_command: (options: { command: string; cwd: string }) => Promise<GitopsRunCommandOutput>;
@@ -186,7 +188,8 @@ export interface GitopsRunTaskDeps extends GitopsTaskDeps {
 }
 
 /**
- * Makes the task that runs a shell command in each configured repo. The task fails when the
+ * Makes the task that runs a shell command in each owned repo of the registry that isn't
+ * archived, whether or not it has a manifest. The task fails when the
  * command fails in any repo, after reporting them all.
  */
 export const create_gitops_run_task = (
@@ -195,9 +198,10 @@ export const create_gitops_run_task = (
 	summary: 'run a shell command across all repos in parallel',
 	Args: GitopsRunTaskArgs,
 	run: async ({ task_args, log }) => {
-		const { config, fs_paths, repos, sh } = get_deps();
+		const deps = get_deps();
+		refuse_gitops_config(deps, 'gitops_run');
+		const { fs_paths, repos, sh } = deps;
 		await run_gitops_run(task_args, log, {
-			config,
 			repos_ops: create_repos_operations(repos),
 			run_command: create_run_command(sh, fs_paths),
 			fs_paths
@@ -216,7 +220,7 @@ export const run_gitops_run = async (
 	log: Logger,
 	deps: GitopsRunDeps
 ): Promise<void> => {
-	const { config, repos_ops, run_command, fs_paths } = deps;
+	const { repos_ops, run_command, fs_paths } = deps;
 	const { _, registry, concurrency, format, outfile } = args;
 	const write_stdout = route_human_output(log, output_is_machine(format, outfile));
 
@@ -227,11 +231,7 @@ export const run_gitops_run = async (
 		);
 	}
 
-	const { local_repo_paths: repos } = await resolve_gitops_repos(repos_ops, {
-		config,
-		registry,
-		log
-	});
+	const { local_repo_paths: repos } = await resolve_registry_repos(repos_ops, { registry, log });
 
 	log.info(
 		`Running ${st('cyan', command)} across ${repos.length} repos (concurrency: ${concurrency})`

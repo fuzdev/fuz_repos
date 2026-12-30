@@ -4,11 +4,9 @@ import { spawn } from '@fuzdev/gro/spawn.ts';
 
 import { create_gitops_run_task } from '#lib/gitops_run_task.ts';
 import { REPOS_PROGRAM_OPTIONS } from '#lib/operations_defaults.ts';
-import config from '../../gitops.config.ts';
 
 /** @nodocs */
 export const task = create_gitops_run_task(() => ({
-	config,
 	fs_paths: create_fs_paths(fs),
 	repos: spawn.find('repos', REPOS_PROGRAM_OPTIONS),
 	// the command is the user's own, run as their shell would

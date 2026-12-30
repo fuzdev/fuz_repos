@@ -10,8 +10,10 @@ import { join } from 'node:path';
 
 import {
 	local_repo_load,
+	local_repos_find_shared_names,
 	local_repos_load,
 	repo_is_npm,
+	type LocalRepo,
 	type LocalRepoPath
 } from '#lib/local_repo.ts';
 import { local_repo_load_with_library } from '#lib/local_repo_library.ts';
@@ -181,6 +183,73 @@ describe('local_repo_load without modules', () => {
 		}
 	});
 
+	test('a private package.json with no name or version goes by its registry key', async () => {
+		const dir = mkdtempSync(join(tmpdir(), 'gitops-npm-'));
+		try {
+			write_npm_repo(dir, { private: true, devDependencies: { '@test/dev': '^0.2.0' } });
+			const repo = await local_repo_load(fs_paths, temp_local_repo_path(dir, 'dev_root'));
+			assert.strictEqual(repo.kind, 'npm');
+			assert.strictEqual(repo.package_json.name, 'dev_root');
+			assert.strictEqual(repo.package_json.version, '0.0.0');
+			assert.strictEqual(repo.package_json.private, true);
+			assert.deepEqual([...repo.dev_dependencies!], [['@test/dev', '^0.2.0']]);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	test('a private package.json keeps the name and version it has', async () => {
+		const dir = mkdtempSync(join(tmpdir(), 'gitops-npm-'));
+		try {
+			write_npm_repo(dir, { private: true, name: '@test/site', version: '0.4.0' });
+			const repo = await local_repo_load(fs_paths, temp_local_repo_path(dir, 'site'));
+			assert.strictEqual(repo.package_json.name, '@test/site');
+			assert.strictEqual(repo.package_json.version, '0.4.0');
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	test('a repo the registry declares private loads as a private package', async () => {
+		const dir = mkdtempSync(join(tmpdir(), 'gitops-npm-'));
+		try {
+			write_npm_repo(dir, { name: '@test/quiet', version: '0.0.1' });
+			const local_repo_path: LocalRepoPath = {
+				...temp_local_repo_path(dir, 'quiet'),
+				entry: create_mock_repos_entry({ key: 'quiet', visibility: 'private', ci: false })
+			};
+			const repo = await local_repo_load(fs_paths, local_repo_path);
+			assert.strictEqual(repo.package_json.private, true);
+			assert.strictEqual(repo.package_json.name, '@test/quiet');
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	test('a public repo keeps what its package.json says of private', async () => {
+		const dir = mkdtempSync(join(tmpdir(), 'gitops-npm-'));
+		try {
+			write_npm_repo(dir, { name: '@test/open', version: '0.0.1' });
+			const repo = await local_repo_load(fs_paths, temp_local_repo_path(dir, 'open'));
+			assert.notOk(repo.package_json.private);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	test('a package.json that is not private still needs a name', async () => {
+		const dir = mkdtempSync(join(tmpdir(), 'gitops-npm-'));
+		try {
+			write_npm_repo(dir, { version: '0.1.0' });
+			await assert_rejects(
+				() => local_repo_load(fs_paths, temp_local_repo_path(dir, 'npm_repo')),
+				/Failed to load repo "npm_repo"/
+			);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
 	test('a package.json without a repository loads, and fails only with the library', async () => {
 		const dir = mkdtempSync(join(tmpdir(), 'gitops-npm-'));
 		try {
@@ -220,5 +289,39 @@ describe('local_repos_load', () => {
 		} finally {
 			rmSync(root, { recursive: true, force: true });
 		}
+	});
+});
+
+describe('local_repos_find_shared_names', () => {
+	const repo = (key: string, name: string, kind: LocalRepo['kind'] = 'npm'): LocalRepo => ({
+		kind,
+		package_json: { name, version: '0.0.1' },
+		repo_dir: `/test/${key}`,
+		entry: create_mock_repos_entry({ key })
+	});
+
+	test('finds none when every npm repo has its own name', () => {
+		assert.deepEqual(
+			local_repos_find_shared_names([repo('a', '@test/a'), repo('b', '@test/b')]),
+			[]
+		);
+	});
+
+	test('names each shared name with its keys, in the order given', () => {
+		assert.deepEqual(
+			local_repos_find_shared_names([
+				repo('b', '@test/x'),
+				repo('c', '@test/c'),
+				repo('a', '@test/x')
+			]),
+			[{ name: '@test/x', keys: ['b', 'a'] }]
+		);
+	});
+
+	test('leaves a cargo repo out, since a plan drops it', () => {
+		assert.deepEqual(
+			local_repos_find_shared_names([repo('a', 'same'), repo('b', 'same', 'cargo')]),
+			[]
+		);
 	});
 });

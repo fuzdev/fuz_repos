@@ -12,8 +12,8 @@ import { create_mock_repo, create_stream_log } from './test_helpers.ts';
 test('detects breaking change cascades', async () => {
 	const repos: Array<LocalRepo> = [
 		create_mock_repo({ name: 'pkg-a', version: '0.1.0' }),
-		create_mock_repo({ name: 'pkg-b', version: '0.2.0', deps: { 'pkg-a': '0.1.0' } }),
-		create_mock_repo({ name: 'pkg-c', version: '0.3.0', deps: { 'pkg-b': '0.2.0' } })
+		create_mock_repo({ name: 'pkg-b', version: '0.2.0', deps: { 'pkg-a': '^0.1.0' } }),
+		create_mock_repo({ name: 'pkg-c', version: '0.3.0', deps: { 'pkg-b': '^0.2.0' } })
 	];
 
 	// Mock changeset operations to simulate breaking changes
@@ -48,7 +48,7 @@ test('detects breaking change cascades', async () => {
 test('handles bump escalation', async () => {
 	const repos: Array<LocalRepo> = [
 		create_mock_repo({ name: 'pkg-a', version: '0.1.0' }),
-		create_mock_repo({ name: 'pkg-b', version: '0.2.0', deps: { 'pkg-a': '0.1.0' } })
+		create_mock_repo({ name: 'pkg-b', version: '0.2.0', deps: { 'pkg-a': '^0.1.0' } })
 	];
 
 	// Mock operations where pkg-a has breaking change and pkg-b has patch
@@ -77,8 +77,8 @@ test('handles bump escalation', async () => {
 test('generates auto-changesets for dependency updates', async () => {
 	const repos: Array<LocalRepo> = [
 		create_mock_repo({ name: 'pkg-a', version: '0.1.0' }),
-		create_mock_repo({ name: 'pkg-b', version: '0.2.0', deps: { 'pkg-a': '0.1.0' } }),
-		create_mock_repo({ name: 'pkg-c', version: '0.3.0', dev_deps: { 'pkg-a': '0.1.0' } }) // devDep only
+		create_mock_repo({ name: 'pkg-b', version: '0.2.0', deps: { 'pkg-a': '^0.1.0' } }),
+		create_mock_repo({ name: 'pkg-c', version: '0.3.0', dev_deps: { 'pkg-a': '^0.1.0' } }) // devDep only
 	];
 
 	// Mock operations where only pkg-a has changesets
@@ -602,4 +602,52 @@ test('checks each repo for changesets once', async () => {
 
 	assert.strictEqual(plan.version_changes.length, 3);
 	assert.deepEqual([...checked].sort(), ['app', 'core', 'lib']);
+});
+
+test('an exact pin never moves, and the plan names it', async () => {
+	const repos = [
+		create_mock_repo({ name: 'pkg-a', version: '0.1.0' }),
+		create_mock_repo({ name: 'pinner', version: '0.2.0', deps: { 'pkg-a': '0.1.0' } }),
+		create_mock_repo({ name: 'ranger', version: '0.3.0', deps: { 'pkg-a': '^0.1.0' } })
+	];
+	const ops: ChangesetOperations = {
+		has_changesets: async (options) => ({
+			ok: true,
+			value: options.repo.package_json.name === 'pkg-a'
+		}),
+		read_changesets: async () => ({ ok: true, value: [] }),
+		predict_next_version: async (options) =>
+			options.repo.package_json.name === 'pkg-a'
+				? { ok: true, version: '0.2.0', bump_type: 'minor' as const }
+				: null
+	};
+
+	const plan = await generate_publishing_plan(repos, { ops });
+
+	assert.deepEqual(
+		plan.dependency_updates.map((u) => u.dependent_package),
+		['ranger']
+	);
+	// a pin moves nothing, so the pinner doesn't republish for it
+	assert.notOk(plan.version_changes.some((c) => c.package_name === 'pinner'));
+	assert.ok(
+		plan.info.includes(
+			'pinner pins pkg-a at 0.1.0 (0.2.0 after this release): an exact pin is left as it is'
+		),
+		plan.info.join('\n')
+	);
+});
+
+test('a pin already at the version a release leaves is not named', async () => {
+	const repos = [
+		create_mock_repo({ name: 'pkg-a', version: '0.1.0' }),
+		create_mock_repo({ name: 'pinner', version: '0.2.0', deps: { 'pkg-a': '0.1.0' } })
+	];
+	const ops: ChangesetOperations = {
+		has_changesets: async () => ({ ok: true, value: false }),
+		read_changesets: async () => ({ ok: true, value: [] }),
+		predict_next_version: async () => null
+	};
+	const plan = await generate_publishing_plan(repos, { ops });
+	assert.notOk(plan.info.some((line) => line.includes('pins')));
 });

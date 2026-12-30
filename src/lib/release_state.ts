@@ -55,7 +55,7 @@ export interface ReleaseState {
 	 */
 	rewrites_held: Array<ReleaseHeld & { updates: Array<DependencyUpdate> }>;
 	/**
-	 * Packages to publish now: the first wave's ready ones, in config order. One that's also in
+	 * Packages to publish now: the first wave's ready ones, in the order the repos loaded in. One that's also in
 	 * `rewrites` must have its rewrite committed first.
 	 */
 	publish_now: Array<string>;
@@ -71,7 +71,7 @@ export interface ToReleaseStateOptions {
 	 * a plan with `errors`: a cycle leaves it empty, which reads as `ReleaseState.done`.
 	 */
 	plan: PublishingPlan;
-	/** The configured npm repos, as loaded. */
+	/** The registry's npm repos, as loaded. */
 	repos: ReadonlyArray<LocalRepo>;
 	/**
 	 * Why each repo isn't ready to be written or published, by package name. Its
@@ -171,7 +171,7 @@ const to_untrusted_reason = (dep: string): string =>
 
 /**
  * Each package's prod/peer dependencies, direct or deeper, whose repos aren't
- * ready, as a lookup memoized over the configured packages. A cycle (a plan
+ * ready, as a lookup memoized over the registry's packages. A cycle (a plan
  * error, so never reached by a step) ends the walk rather than looping.
  */
 const create_untrusted_dependencies = (

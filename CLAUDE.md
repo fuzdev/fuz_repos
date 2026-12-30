@@ -43,8 +43,8 @@ Read before changing:
 **Agents push through `repos push`**, never raw `git push` — a Claude Code
 deny rule on the latter is guidance, not a boundary
 ([docs/repos.md](docs/repos.md#agents-push-through-repos-push)). That covers a
-push inside `gitops_run` too: it runs any shell command in every configured
-repo with none of the gateway's checks, so its tier is whatever the command
+push inside `gitops_run` too: it runs any shell command in every owned repo of
+the registry with none of the gateway's checks, so its tier is whatever the command
 writes. A push of a diverged registry branch rebases it first, from a clean
 checkout: the report's `rebased` line means earlier commit ids are stale and
 earlier checks ran on the old base.
@@ -54,12 +54,14 @@ earlier checks ran on the old base.
 fuz_repos runs **deterministic, config-driven operations over a declared set
 of repos — and is the gateway agents use for sensitive git operations.**
 
-- **deterministic** — no LLM in the loop. Same config plus same repo states
-  produce the same plan. Everything here is reproducible and reviewable.
-- **config-driven** — the repo set comes from a declared list (a `repos.toml`
-  registry, and a project's `gitops.config.ts` naming a subset of its keys for
-  the TS tasks), not from scanning a directory. Scanning only reports what the
-  list misses.
+- **deterministic** — no LLM in the loop. The same registry plus the same repo
+  states produce the same plan. Everything here is reproducible and reviewable.
+- **config-driven** — the repo set comes from a declared list, the `repos.toml`
+  registry, not from scanning a directory. Scanning only reports what the
+  list misses. The TS tasks that plan, release, validate, analyze and run work
+  over every owned repo in it that isn't archived. A project's
+  `gitops.config.ts` names the subset of its keys a dashboard renders, and only
+  `gitops_sync` reads it.
 - **operations** — it acts, or faithfully previews acting. Observation that
   never leads to an action belongs in whatever tool owns your policy checks.
 - **the gateway** — agents push through the tool instead of raw git, so write
@@ -204,7 +206,8 @@ clones' lazy fetching — is in docs/repos.md: [status](docs/repos.md#repos-stat
 Every TS entry point is a Gro task. `src/lib/gitops_*_task.ts` each export a
 factory, like `create_gitops_sync_task(get_deps)`, and a project calls it in a
 task file of its own, as this repo does in `src/tasks/`. That file is the root.
-It imports the project's `gitops.config.ts`, opens the filesystem, and picks
+It opens the filesystem, imports the project's `gitops.config.ts` where the
+task is the dashboard's, and picks
 which programs run and what environment each sees, so the library imports no
 granted host module and no `node:` builtin. Gro runs a project task only by
 path, so `gro task src/tasks/gitops_*.task.ts` (e.g. `gro task
@@ -237,16 +240,18 @@ gitops.config.ts (registry keys) -> repos status --json -> local repos -> GitHub
 The TS files are under `src/lib/`.
 
 - `gitops_task_helpers.ts` - `GitopsTaskDeps`, what every factory takes;
-  `resolve_gitops_repos` (config keys → `repos status` → checkouts), shared by
-  every task, and `get_gitops_ready` (plus loading each repo's `package.json`,
-  no module analysis) for the publishing and dependency tasks;
+  `resolve_registry_repos` (every owned repo → `repos status` → checkouts) and
+  `get_registry_ready` (plus loading each repo's manifest, no module analysis),
+  for the tasks that plan, release, validate, analyze and run;
+  `resolve_gitops_repos` (config keys → checkouts), for the dashboard's sync;
   `log_readiness_block`
 - `repo_readiness.ts` - pure readiness predicates over the report's entries: at
   rest (the diagnostics' block), ready to rewrite or publish
   (`check_release_readiness`, the release step's holds), and ready to generate
   (`gitops_sync`)
-- `local_repo.ts` - resolves config keys against the report
-  (`local_repos_resolve`) and loads each repo's `package.json` as it sits
+- `local_repo.ts` - resolves the whole registry, or a config's keys, against
+  the report (`local_repos_resolve_registry`, `local_repos_resolve`) and loads
+  each repo's `package.json` as it sits
 - `local_repo_library.ts` - loads a repo with its library metadata too
   (svelte-docinfo analysis, for the dashboard), which only `gitops_sync` does
 - `repos_status.ts` - fuz_schema mirror of the `repos status --json` document
@@ -316,13 +321,15 @@ two never disagree.
 
 ### Non-npm repos
 
-A configured repo with a Rust `Cargo.toml`, and either no `package.json` or a
+A repo with a Rust `Cargo.toml`, and either no `package.json` or a
 private one with no `version` (a development root, e.g. `tsv`), loads as a
 `kind: 'cargo'` `LocalRepo`. These repos are still rendered on the dashboard
 (CI status, PRs, identity) but are excluded from publishing and dependency
 analysis: `generate_publishing_plan`, `analyze_repos`, and the release step
-filter to `repo_is_npm` first. A repo with neither manifest is unsupported and
-fails loud.
+filter to `repo_is_npm` first. A repo with neither manifest fails a load
+by key (`local_repo_load`), and a task over the whole registry leaves it out
+and names it. A private `package.json` may leave out `name` and `version`, and
+the repo then goes by its registry key.
 
 ### Machine-readable stdout
 
@@ -335,14 +342,17 @@ out of the task's reach and stay on stdout; `--outfile` gives a file free of the
 
 ## Configuration
 
-The config lists owned repos by their `repos.toml` key and nothing else: each
+The config lists the dashboard's repos by their `repos.toml` key and nothing else: each
 repo's dir, URL, branch, visibility, `ci`, and `archived` come from the
-registry through `repos status <keys…> --json`, so the tasks need the `repos`
+registry through `repos status --json`, so the tasks need the `repos`
 binary on `PATH` (`cargo install --path crates/fuz_repos --locked`, from a
 fuz_repos checkout — the npm package doesn't carry it; git 2.44+, and busy
 detection needs Linux) and a registry `repos` can find from the cwd, or
-`--registry <path>`. The project's task files import the config and pass it to
-each factory.
+`--registry <path>`. Only the dashboard's task file imports the config. The others
+resolve the whole registry (`resolve_registry_repos`): a third-party reference and
+an archived repo are left out, an owned repo that isn't cloned fails the run, and
+one with neither a `package.json` nor a `Cargo.toml` is left out of a plan and
+named in a log line.
 
 A public package's config can't list a repo the registry declares private, since
 the generated `repos.json` would publish its metadata. `gitops_sync` refuses one

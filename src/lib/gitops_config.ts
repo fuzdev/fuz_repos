@@ -1,6 +1,7 @@
 /**
- * The gitops config: which repos a project's gitops tasks work over, as a flat
- * list of `repos.toml` registry keys.
+ * The gitops config: which repos a project's dashboard renders (`gitops_sync`), as a flat
+ * list of `repos.toml` registry keys. The other gitops tasks take no list: they work over
+ * every owned repo in the registry.
  *
  * Every other fact about a repo — its dir, URL, branch, visibility, `ci`, and
  * `archived` — comes from the registry, through `repos status --json`, so the
@@ -20,7 +21,7 @@ import type { ReposEntryStatus } from './repos_status.ts';
  */
 export const GitopsConfig = s.object({
 	repos: meta(s.array(s.pipe(s.string, s.min_length(1))), {
-		description: 'repos.toml registry keys of owned repos, in the order tasks list them'
+		description: 'repos.toml registry keys of owned repos, in the order the dashboard lists them'
 	})
 });
 export type GitopsConfig = s.Infer<typeof GitopsConfig>;

@@ -40,9 +40,8 @@ const create_deps = (
 	const calls: Array<{ command: string; cwd: string }> = [];
 	return {
 		calls,
-		config: { repos: KEYS },
 		fs_paths: create_fs_paths(fs),
-		repos_ops: create_ready_repos_ops(entries),
+		repos_ops: create_ready_repos_ops(entries, entries, KEYS),
 		run_command: async (options) => {
 			calls.push(options);
 			const output = outputs[options.cwd.split('/').pop()!] ?? OK;

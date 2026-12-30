@@ -9,9 +9,10 @@ import { posix_relative } from '@fuzdev/fuz_util/path.ts';
 import { st } from '@fuzdev/fuz_util/print.ts';
 
 import {
-	get_gitops_ready,
+	get_registry_ready,
+	refuse_gitops_config,
 	type GitopsTaskDeps,
-	type LoadGitopsReposOptions
+	type LoadRegistryReposOptions
 } from './gitops_task_helpers.ts';
 import { repo_is_npm, type LocalRepo } from './local_repo.ts';
 import type { ReposStatusReport } from './repos_status.ts';
@@ -66,7 +67,8 @@ export const GitopsReleaseTaskArgs = s.object({
 	),
 	range_strategy: s.with_default(
 		meta(s.literals(['exact', 'caret', 'tilde', 'gte']), {
-			description: 'prefix for a rewritten range that has none; an existing prefix is kept'
+			description:
+				'prefix for a rewritten range that has none, like `1.x`; an existing prefix is kept, and an exact pin never moves'
 		}),
 		'caret'
 	)
@@ -107,10 +109,12 @@ export const create_gitops_release_task = (
 	summary: 'step a multi-repo release: rewrite released dependencies, name the wave to publish',
 	Args: GitopsReleaseTaskArgs,
 	run: async ({ task_args, log }): Promise<void> => {
-		const { config, fs_paths, repos, git, npm } = get_deps();
+		const deps = get_deps();
+		refuse_gitops_config(deps, 'gitops_release');
+		const { fs_paths, repos, git, npm } = deps;
 		const repos_ops = create_repos_operations(repos);
 		await run_gitops_release(task_args, log, {
-			load_repos: (options) => get_gitops_ready({ repos_ops, fs_paths }, { ...options, config }),
+			load_repos: (options) => get_registry_ready({ repos_ops, fs_paths }, options),
 			changeset_ops: create_changeset_operations(fs_paths),
 			npm_ops: create_npm_operations({ npm, fs_paths }),
 			git_ops: create_git_operations({ git, fs_paths }),
@@ -126,9 +130,9 @@ export const create_gitops_release_task = (
  * @nodocs
  */
 export interface GitopsReleaseDeps {
-	/** Loads the configured repos as they sit, after a fetch (`get_gitops_ready`). */
+	/** Loads the registry's repos as they sit, after a fetch (`get_registry_ready`). */
 	load_repos: (
-		options: LoadGitopsReposOptions
+		options: LoadRegistryReposOptions
 	) => Promise<{ local_repos: Array<LocalRepo>; report: ReposStatusReport }>;
 	changeset_ops: ChangesetOperations;
 	npm_ops: NpmOperations;
@@ -202,6 +206,10 @@ export const run_gitops_release = async (
 		npm_repos.map((r) => [r.package_json.name, r])
 	);
 
+	// what the plan leaves out and why, like repos that aren't npm packages
+	for (const line of plan.info) {
+		log.info(st('dim', line));
+	}
 	if (plan.never_published.length > 0) {
 		log.info(
 			st(

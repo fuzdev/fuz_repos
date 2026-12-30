@@ -138,11 +138,18 @@ describe('load_repos_status', () => {
 		assert.deepEqual(repos_ops.calls, [{ keys: ['app', 'gro'], registry: '../repos.toml' }]);
 	});
 
-	test('refuses no keys without running, since no targets means every entry', async () => {
+	test('refuses an empty list without running, since no targets means every entry', async () => {
 		const repos_ops = create_mock_repos_ops(read_golden('status_report.json'));
 		const result = await load_repos_status({ keys: [], repos_ops });
 		assert.ok(!result.ok);
 		assert.deepEqual(repos_ops.calls, []);
+	});
+
+	test('with `keys` left out, asks for every entry', async () => {
+		const repos_ops = create_mock_repos_ops(read_golden('status_report.json'));
+		const result = await load_repos_status({ registry: '../repos.toml', repos_ops });
+		assert.ok(result.ok);
+		assert.deepEqual(repos_ops.calls, [{ keys: [], registry: '../repos.toml' }]);
 	});
 
 	test('a binary not on PATH names the install command', async () => {

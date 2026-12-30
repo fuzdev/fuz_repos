@@ -6,10 +6,11 @@ import { meta } from '@fuzdev/fuz_schema/meta.ts';
 import { st } from '@fuzdev/fuz_util/print.ts';
 
 import {
-	get_gitops_ready,
+	get_registry_ready,
+	refuse_gitops_config,
 	log_readiness_block,
 	type GitopsTaskDeps,
-	type LoadGitopsReposOptions
+	type LoadRegistryReposOptions
 } from './gitops_task_helpers.ts';
 import type { LocalRepo } from './local_repo.ts';
 import type { ChangesetOperations } from './operations.ts';
@@ -63,10 +64,12 @@ export const create_gitops_plan_task = (
 	summary: 'generate a publishing plan based on changesets',
 	Args: GitopsPlanTaskArgs,
 	run: async ({ task_args, log }) => {
-		const { config, fs_paths, repos } = get_deps();
+		const deps = get_deps();
+		refuse_gitops_config(deps, 'gitops_plan');
+		const { fs_paths, repos } = deps;
 		const repos_ops = create_repos_operations(repos);
 		await run_gitops_plan(task_args, log, {
-			load_repos: (options) => get_gitops_ready({ repos_ops, fs_paths }, { ...options, config }),
+			load_repos: (options) => get_registry_ready({ repos_ops, fs_paths }, options),
 			changeset_ops: create_changeset_operations(fs_paths),
 			fs_paths
 		});
@@ -79,8 +82,8 @@ export const create_gitops_plan_task = (
  * @nodocs
  */
 export interface GitopsPlanDeps {
-	/** Loads the configured repos as they sit (`get_gitops_ready`). */
-	load_repos: (options: LoadGitopsReposOptions) => Promise<{ local_repos: Array<LocalRepo> }>;
+	/** Loads the registry's repos as they sit (`get_registry_ready`). */
+	load_repos: (options: LoadRegistryReposOptions) => Promise<{ local_repos: Array<LocalRepo> }>;
 	/** Reads each repo's changesets for the plan. */
 	changeset_ops: ChangesetOperations;
 	/** Opens `--outfile`. */

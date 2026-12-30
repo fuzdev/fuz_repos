@@ -39,18 +39,20 @@ export const normalize_version_for_comparison = (version: string): string => {
  *
  * When either version isn't `x.y.z`, as in a prerelease or a compound range, the range moves
  * whenever they differ, backward included. A protocol range (`file:`, `workspace:`, `npm:`)
- * never moves.
+ * never moves, and neither does an exact pin (`is_exact_pin`): whoever pinned it moves it.
  *
  * @example
  * ```ts
  * needs_update('^0.54.0', '0.55.0') // => true
  * needs_update('>=0.56.0', '0.55.0') // => false
+ * needs_update('0.54.0', '0.55.0') // => false
  * ```
  */
 export const needs_update = (current: string, new_version: string): boolean => {
 	// a protocol range (`file:`, `workspace:`, `npm:` alias) names no registry version to move
 	if (current.includes(':')) return false;
 	if (is_wildcard(current)) return true;
+	if (is_exact_pin(current)) return false;
 	const base = normalize_version_for_comparison(current);
 	const next = normalize_version_for_comparison(new_version);
 	if (base === next) return false;
@@ -59,6 +61,15 @@ export const needs_update = (current: string, new_version: string): boolean => {
 };
 
 const VERSION_REGEX = /^(\d+)\.(\d+)\.(\d+)$/;
+
+const EXACT_PIN_REGEX = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+
+/**
+ * Whether a dependency range is an exact pin: one whole version with no operator, like `1.2.3`
+ * or `1.2.3-beta.1`. A pin says the dependency is upgraded by hand, so a release never moves
+ * it. `=1.2.3`, `1.x`, and `1.2` aren't pins.
+ */
+export const is_exact_pin = (range: string): boolean => EXACT_PIN_REGEX.test(range.trim());
 
 /**
  * Compares two `x.y.z` versions.
@@ -122,8 +133,9 @@ export const get_update_prefix = (
 };
 
 /**
- * How a rewritten range is prefixed when the current one has no leading operator, as in `1.2.3` or
- * `1.x`. An existing prefix is kept, and a wildcard (`*`) takes `^` whatever the strategy.
+ * How a rewritten range is prefixed when the current one has no leading operator, as in `1.x`.
+ * An existing prefix is kept, a wildcard (`*`) takes `^` whatever the strategy, and an exact
+ * pin like `1.2.3` is never rewritten (`needs_update`).
  */
 export type VersionStrategy = 'exact' | 'caret' | 'tilde' | 'gte';
 

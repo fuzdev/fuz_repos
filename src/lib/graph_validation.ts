@@ -1,5 +1,5 @@
 /**
- * The dependency graph of the configured packages with its cycles, order, and levels worked
+ * The dependency graph of the registry's packages with its cycles, order, and levels worked
  * out. A cycle is reported in the result rather than thrown, so each caller decides how to surface
  * it.
  *

@@ -6,10 +6,11 @@ import { st } from '@fuzdev/fuz_util/print.ts';
 import type { Logger } from '@fuzdev/fuz_util/log.ts';
 
 import {
-	get_gitops_ready,
+	get_registry_ready,
+	refuse_gitops_config,
 	log_readiness_block,
 	type GitopsTaskDeps,
-	type LoadGitopsReposOptions
+	type LoadRegistryReposOptions
 } from './gitops_task_helpers.ts';
 import type { DependencyAnalysis, DependencyGraph } from './dependency_graph.ts';
 import { repo_is_npm, type LocalRepo } from './local_repo.ts';
@@ -52,10 +53,12 @@ export const create_gitops_analyze_task = (
 	summary: 'analyze dependency structure and relationships across repos',
 	Args: GitopsAnalyzeTaskArgs,
 	run: async ({ task_args, log }) => {
-		const { config, fs_paths, repos } = get_deps();
+		const deps = get_deps();
+		refuse_gitops_config(deps, 'gitops_analyze');
+		const { fs_paths, repos } = deps;
 		const repos_ops = create_repos_operations(repos);
 		await run_gitops_analyze(task_args, log, {
-			load_repos: (options) => get_gitops_ready({ repos_ops, fs_paths }, { ...options, config }),
+			load_repos: (options) => get_registry_ready({ repos_ops, fs_paths }, options),
 			fs_paths
 		});
 	}
@@ -67,8 +70,8 @@ export const create_gitops_analyze_task = (
  * @nodocs
  */
 export interface GitopsAnalyzeDeps {
-	/** Loads the configured repos as they sit (`get_gitops_ready`). */
-	load_repos: (options: LoadGitopsReposOptions) => Promise<{ local_repos: Array<LocalRepo> }>;
+	/** Loads the registry's repos as they sit (`get_registry_ready`). */
+	load_repos: (options: LoadRegistryReposOptions) => Promise<{ local_repos: Array<LocalRepo> }>;
 	/** Opens `--outfile`. */
 	fs_paths: Pick<FsPaths, 'open_path'>;
 }

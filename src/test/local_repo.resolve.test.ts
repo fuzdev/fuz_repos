@@ -1,7 +1,7 @@
 import { assert, describe, test } from 'vitest';
 import * as s from '@fuzdev/fuz_schema/schema.ts';
 
-import { local_repos_resolve } from '#lib/local_repo.ts';
+import { local_repos_resolve, local_repos_resolve_registry } from '#lib/local_repo.ts';
 import { ReposStatusReport } from '#lib/repos_status.ts';
 import { create_mock_repos_entry, create_mock_repos_report, load_golden } from './test_helpers.ts';
 
@@ -128,5 +128,73 @@ describe('local_repos_resolve', () => {
 		test('no host checks nothing', () => {
 			assert.ok(local_repos_resolve({ keys, report }).ok);
 		});
+	});
+});
+
+describe('local_repos_resolve_registry', () => {
+	const entry = create_mock_repos_entry;
+	const missing = (key: string) =>
+		entry({ key, presence: { kind: 'missing' }, checkouts: [], at_rest: null, layout: null });
+
+	test("resolves every owned repo, in the report's order", () => {
+		const result = local_repos_resolve_registry({
+			report: create_mock_repos_report([entry({ key: 'b' }), entry({ key: 'a' })], {
+				workspace: '/w'
+			})
+		});
+		assert.ok(result.ok);
+		assert.deepEqual(
+			result.value.map((r) => [r.repo_name, r.repo_dir]),
+			[
+				['b', '/w/b'],
+				['a', '/w/a']
+			]
+		);
+	});
+
+	test('leaves out a reference and an archived repo, present or not', () => {
+		const result = local_repos_resolve_registry({
+			report: create_mock_repos_report([
+				entry({ key: 'a' }),
+				entry({ key: 'ref', kind: 'reference' }),
+				{ ...missing('ref_missing'), kind: 'reference' },
+				entry({ key: 'old', archived: true }),
+				{ ...missing('old_missing'), archived: true }
+			])
+		});
+		assert.ok(result.ok);
+		assert.deepEqual(
+			result.value.map((r) => r.repo_name),
+			['a']
+		);
+	});
+
+	test('an owned repo that is not cloned fails the resolve, pointing at `repos sync`', () => {
+		const result = local_repos_resolve_registry({
+			report: create_mock_repos_report([entry({ key: 'a' }), missing('b')], { workspace: '/w' })
+		});
+		assert.ok(!result.ok);
+		assert.deepEqual(result.problems, ['`b` is missing at /w/b — `repos sync b` clones it']);
+		assert.include(result.message, "a registry repo can't be loaded");
+	});
+
+	test('names every repo that fails, and repeats `--registry` in the fix', () => {
+		const result = local_repos_resolve_registry({
+			report: create_mock_repos_report([missing('a'), missing('b')], { workspace: '/w' }),
+			registry: '../repos.toml'
+		});
+		assert.ok(!result.ok);
+		assert.lengthOf(result.problems, 2);
+		assert.include(result.message, "registry repos can't be loaded");
+		assert.include(result.problems[0], '`repos --registry ../repos.toml sync a` clones it');
+	});
+
+	test('the golden report fails on its missing and broken owned entries alone', () => {
+		const result = local_repos_resolve_registry({ report });
+		assert.ok(!result.ok);
+		// `test262` is a reference, so it isn't among them
+		assert.notOk(result.problems.some((p) => p.includes('test262')));
+		assert.ok(result.problems.some((p) => p.startsWith('`blake3` is missing')));
+		assert.ok(result.problems.some((p) => p.includes("isn't a git repo")));
 	});
 });

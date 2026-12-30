@@ -1,5 +1,5 @@
 /**
- * Whether each configured repo sits where the registry puts it, read from the entries
+ * Whether each repo sits where the registry puts it, read from the entries
  * `repos status --json` reports. `gitops_release` holds a rewrite or publish on what's wrong
  * (`repo_readiness_for_publish`), `gitops_sync` refuses or warns on it
  * (`repo_readiness_for_gen`), and the read-only diagnostics print it

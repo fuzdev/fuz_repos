@@ -137,21 +137,24 @@ const format_repos_status_error = (error: ReposStatusErrorBody): string => {
 /**
  * Runs `repos status <keys…> --json` and parses its report (`parse_repos_status_output`).
  *
- * @param options.keys - an empty list fails, since `repos` would report every entry
+ * @param options.keys - the entries to report on; left out, every entry in the registry. An
+ * empty list fails, so a list that came up empty never reads as "all of them"
  * @param options.registry - a `repos.toml` to use instead of the one `repos` finds from the cwd
  * @param options.fetch - fetch from origin first, which updates remote-tracking refs and moves no branch
  */
 export const load_repos_status = async (options: {
-	keys: Array<string>;
+	keys?: Array<string>;
 	registry?: string;
 	fetch?: boolean;
 	repos_ops: ReposOperations;
 }): Promise<Result<{ report: ReposStatusReport }, ReposStatusLoadFailure>> => {
-	const { keys, registry, fetch, repos_ops } = options;
-	if (keys.length === 0) {
-		// `repos status` with no targets reports every entry
+	const { registry, fetch, repos_ops } = options;
+	if (options.keys?.length === 0) {
+		// `repos status` with no targets reports every entry, which a caller asks for by
+		// leaving `keys` out, never by a list that came up empty
 		return { ok: false, message: 'no registry keys to report on' };
 	}
+	const keys = options.keys ?? [];
 	const ran = await repos_ops.status(fetch ? { keys, registry, fetch } : { keys, registry });
 	if (!ran.ok) {
 		return {

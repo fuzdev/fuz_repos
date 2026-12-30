@@ -369,11 +369,13 @@ export const create_mock_repos_ops = (
  * Creates mock ReposOperations whose `status` reports every requested key as a
  * ready entry (`create_mock_repos_entry`), fetched when asked to fetch, and
  * records each call. `entries` replaces the entry for a key; `fetched`, when
- * given, replaces it instead in a run with `--fetch`.
+ * given, replaces it instead in a run with `--fetch`. Asked for no keys, as a
+ * task over the whole registry asks, it reports on `registry_keys`.
  */
 export const create_ready_repos_ops = (
 	entries: Record<string, ReposEntryStatus> = {},
-	fetched: Record<string, ReposEntryStatus> = entries
+	fetched: Record<string, ReposEntryStatus> = entries,
+	registry_keys: Array<string> = Object.keys(entries)
 ): ReposOperations & {
 	calls: Array<{ keys: Array<string>; registry?: string; fetch?: boolean }>;
 } => {
@@ -383,8 +385,9 @@ export const create_ready_repos_ops = (
 		status: async (options) => {
 			calls.push(options);
 			const by_key = options.fetch ? fetched : entries;
+			const keys = options.keys.length ? options.keys : registry_keys;
 			const report = create_mock_repos_report(
-				options.keys.map((key) => by_key[key] ?? create_mock_repos_entry({ key })),
+				keys.map((key) => by_key[key] ?? create_mock_repos_entry({ key })),
 				{ fetched: options.fetch === true }
 			);
 			return { ok: true, output: { stdout: JSON.stringify(report), stderr: '', exit_code: 0 } };

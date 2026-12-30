@@ -67,6 +67,11 @@ export type GitopsSyncTaskArgs = s.Infer<typeof GitopsSyncTaskArgs>;
 /** What the task made by `create_gitops_sync_task` takes from the project's task file. */
 export interface GitopsSyncTaskDeps extends GitopsTaskDeps {
 	/**
+	 * The project's gitops config, as its `gitops.config.ts` exports it: the repos whose data
+	 * the dashboard renders.
+	 */
+	config: GitopsConfig;
+	/**
 	 * Reads each repo's commit and status for the library analysis's cache, so the variables a
 	 * local git reads are enough, gro's `GIT_LOCAL_PASS_ENV`.
 	 */

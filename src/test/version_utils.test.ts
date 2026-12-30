@@ -5,6 +5,7 @@ import {
 	strip_version_prefix,
 	get_version_prefix,
 	normalize_version_for_comparison,
+	is_exact_pin,
 	needs_update,
 	compare_versions,
 	to_range_update_bump,
@@ -132,6 +133,21 @@ describe('version_utils', () => {
 		});
 	});
 
+	describe('is_exact_pin', () => {
+		test('a whole version with no operator is a pin', () => {
+			for (const range of ['1.2.3', '0.6.0', ' 1.2.3 ', '1.2.3-beta.1', '1.2.3+build.5']) {
+				assert.isTrue(is_exact_pin(range), range);
+			}
+		});
+
+		test('an operator, a partial version, a wildcard, or a compound range is none', () => {
+			const ranges = ['^1.2.3', '~1.2.3', '>=1.2.3', '=1.2.3', '1.x', '1.2', '*', ''];
+			for (const range of [...ranges, '1.0.0 || 2.0.0', 'file:../a']) {
+				assert.isFalse(is_exact_pin(range), range);
+			}
+		});
+	});
+
 	describe('needs_update', () => {
 		test('only moves a range forward', () => {
 			assert.strictEqual(needs_update('^0.54.0', '0.55.0'), true);
@@ -149,6 +165,15 @@ describe('version_utils', () => {
 
 		test('never moves a protocol range', () => {
 			assert.strictEqual(needs_update('file:../lib', '1.0.0'), false);
+		});
+
+		test('never moves an exact pin, forward or back', () => {
+			assert.strictEqual(needs_update('1.0.0', '1.1.0'), false);
+			assert.strictEqual(needs_update('1.0.0', '2.0.0'), false);
+			assert.strictEqual(needs_update('2.0.0', '1.0.0'), false);
+			assert.strictEqual(needs_update('1.0.0-beta.1', '1.0.0'), false);
+			// a partial version is no pin
+			assert.strictEqual(needs_update('1.x', '1.1.0'), true);
 			assert.strictEqual(needs_update('workspace:*', '1.0.0'), false);
 			assert.strictEqual(needs_update('npm:other@^1.0.0', '2.0.0'), false);
 		});

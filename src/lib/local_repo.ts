@@ -15,7 +15,7 @@ import { read_path_if_exists } from './fs_path_helpers.ts';
 import { to_repos_command } from './repos_status_load.ts';
 
 /**
- * A configured repo with its package data. Its name is `package_json.name`, and its URL is
+ * A registry repo with its package data. Its name is `package_json.name`, and its URL is
  * the registry's, `entry.url`.
  */
 export interface LocalRepo {
@@ -42,8 +42,8 @@ export interface LocalRepo {
 }
 
 /**
- * A configured repo that `local_repos_resolve` found on disk, before its `package.json` is
- * loaded.
+ * A registry repo that `local_repos_resolve_registry` or `local_repos_resolve` found on disk,
+ * before its manifest is loaded.
  */
 export interface LocalRepoPath {
 	/** The repo's registry key. */
@@ -89,20 +89,13 @@ export const local_repos_resolve = (options: {
 			);
 			continue;
 		}
-		const repo_dir = posix_join(report.workspace, entry.dir);
 		if (entry.kind === 'reference') {
 			problems.push(`\`${key}\` is a third-party reference, not an owned repo`);
-		} else if (entry.presence.kind === 'missing') {
-			problems.push(
-				`\`${key}\` is missing at ${repo_dir} — \`${repos_command} sync ${key}\` clones it`
-			);
-		} else if (entry.presence.kind === 'not_a_repo') {
-			problems.push(`\`${key}\`: ${repo_dir} isn't a git repo`);
-		} else if (entry.probe_error !== null) {
-			problems.push(`\`${key}\`: probing ${repo_dir} failed: ${entry.probe_error.message}`);
-		} else {
-			resolved.push({ repo_name: key, repo_dir, repo_url: entry.url, entry });
+			continue;
 		}
+		const checkout = to_local_repo_path(entry, report.workspace, repos_command);
+		if (checkout.ok) resolved.push(checkout.value);
+		else problems.push(checkout.message);
 	}
 
 	if (host) {
@@ -125,14 +118,103 @@ export const local_repos_resolve = (options: {
 };
 
 /**
+ * Resolves every owned repo of a `repos status` report on the whole registry, in the report's
+ * order, which is by key: third-party references and archived repos are left out. Every other one
+ * must be present and probed. If any isn't, the whole resolve fails, with a line for each in
+ * `problems` and all of them in `message`.
+ *
+ * @param options.registry - the `--registry` the report was made with, repeated in the fixes
+ */
+export const local_repos_resolve_registry = (options: {
+	report: ReposStatusReport;
+	registry?: string;
+}): Result<{ value: Array<LocalRepoPath> }, { message: string; problems: Array<string> }> => {
+	const { report, registry } = options;
+	const repos_command = to_repos_command(registry);
+
+	const problems: Array<string> = [];
+	const resolved: Array<LocalRepoPath> = [];
+	for (const entry of report.entries) {
+		if (entry.kind === 'reference' || entry.archived) continue;
+		const checkout = to_local_repo_path(entry, report.workspace, repos_command);
+		if (checkout.ok) resolved.push(checkout.value);
+		else problems.push(checkout.message);
+	}
+
+	if (problems.length) {
+		return {
+			ok: false,
+			message: `${problems.length === 1 ? 'a registry repo' : 'registry repos'} can't be loaded:\n  ${problems.join('\n  ')}`,
+			problems
+		};
+	}
+	return { ok: true, value: resolved };
+};
+
+/** An owned entry's checkout, or why it can't be worked in. */
+const to_local_repo_path = (
+	entry: ReposEntryStatus,
+	workspace: string,
+	repos_command: string
+): Result<{ value: LocalRepoPath }, { message: string }> => {
+	const { key } = entry;
+	const repo_dir = posix_join(workspace, entry.dir);
+	if (entry.presence.kind === 'missing') {
+		return {
+			ok: false,
+			message: `\`${key}\` is missing at ${repo_dir} — \`${repos_command} sync ${key}\` clones it`
+		};
+	}
+	if (entry.presence.kind === 'not_a_repo') {
+		return { ok: false, message: `\`${key}\`: ${repo_dir} isn't a git repo` };
+	}
+	if (entry.probe_error !== null) {
+		return {
+			ok: false,
+			message: `\`${key}\`: probing ${repo_dir} failed: ${entry.probe_error.message}`
+		};
+	}
+	return { ok: true, value: { repo_name: key, repo_dir, repo_url: entry.url, entry } };
+};
+
+/**
+ * Whether a repo has a `package.json` or a `Cargo.toml` at its root, which `local_repo_load`
+ * needs one of.
+ *
+ * @throws {TaskError} naming the repo, if either can't be read
+ */
+export const local_repo_has_manifest = async (
+	fs_paths: Pick<FsPaths, 'open_path'>,
+	local_repo_path: LocalRepoPath
+): Promise<boolean> => {
+	const { repo_dir } = local_repo_path;
+	try {
+		const [manifest, cargo_toml] = await Promise.all([
+			read_path_if_exists(fs_paths, posix_join(repo_dir, 'package.json')),
+			read_path_if_exists(fs_paths, posix_join(repo_dir, 'Cargo.toml'))
+		]);
+		return manifest !== null || cargo_toml !== null;
+	} catch (err) {
+		throw to_local_repo_load_error(local_repo_path, err);
+	}
+};
+
+/**
  * Loads a resolved repo from its `package.json` as its working tree sits. It writes nothing
  * and runs no module analysis, which `local_repo_load_with_library` adds.
  *
  * A repo with a `Cargo.toml` loads as a `cargo` repo when it has no `package.json`, or a private
  * one with no `version` (a development root).
  *
+ * A private `package.json` never publishes, so it may leave out `name` and `version`: the repo
+ * then goes by its registry key, at `0.0.0`, as a `cargo` repo does.
+ *
+ * A repo the registry declares private loads as a private package whatever its `package.json`
+ * says, so a plan never names it to publish and the release step never asks npm about it. The
+ * file isn't changed.
+ *
  * @throws {TaskError} if the repo has neither manifest, one can't be read, or an npm repo's
- * `package.json` is invalid or has no `name` or `version`
+ * `package.json` is invalid, or isn't private and has no `name` or `version`
  */
 export const local_repo_load = async (
 	fs_paths: Pick<FsPaths, 'open_path'>,
@@ -151,9 +233,13 @@ export const local_repo_load = async (
 			return to_cargo_local_repo(local_repo_path, cargo_toml);
 		}
 		// a repo with neither manifest gets here too, for this parse's error
-		package_json = parse_npm_manifest(manifest, package_json_path);
+		package_json = parse_npm_manifest(manifest, package_json_path, local_repo_path.repo_name);
 	} catch (err) {
 		throw to_local_repo_load_error(local_repo_path, err);
+	}
+
+	if (entry.visibility === 'private' && !package_json.private) {
+		package_json = { ...package_json, private: true };
 	}
 
 	const local_repo: LocalRepo = { kind: 'npm', package_json, repo_dir, entry };
@@ -202,12 +288,38 @@ export const manifest_is_absent_or_dev_root = (manifest: string | null): boolean
  * Parses an npm repo's `package.json`, validated as gro's `library_load_from_repo`
  * validates it.
  */
-const parse_npm_manifest = (manifest: string | null, path: string): PackageJson => {
+const parse_npm_manifest = (manifest: string | null, path: string, key: string): PackageJson => {
 	if (manifest === null) throw Error(`missing ${path}`);
-	const package_json = s.parse_or_throw(PackageJson, JSON.parse(manifest));
+	const raw: unknown = JSON.parse(manifest);
+	// a private package's identity is the registry's where its manifest gives none
+	const package_json = s.parse_or_throw(
+		PackageJson,
+		typeof raw === 'object' && raw !== null && 'private' in raw && raw.private === true
+			? { name: key, version: '0.0.0', ...raw }
+			: raw
+	);
 	if (!package_json.name) throw Error(`missing \`name\` in ${path}`);
 	if (!package_json.version) throw Error(`missing \`version\` in ${path}`);
 	return package_json;
+};
+
+/**
+ * The package names more than one npm repo of `repos` has, each with the registry keys of the
+ * repos that share it, in the order given. The dependency graph and the plan key an npm repo
+ * by its package name, so a second repo of a name would replace the first without a word. A
+ * `cargo` repo is in neither, so its name can't collide.
+ */
+export const local_repos_find_shared_names = (
+	repos: ReadonlyArray<LocalRepo>
+): Array<{ name: string; keys: Array<string> }> => {
+	const by_name: Map<string, Array<string>> = new Map();
+	for (const repo of repos) {
+		if (!repo_is_npm(repo)) continue;
+		const keys = by_name.get(repo.package_json.name);
+		if (keys) keys.push(repo.entry.key);
+		else by_name.set(repo.package_json.name, [repo.entry.key]);
+	}
+	return [...by_name].filter(([, keys]) => keys.length > 1).map(([name, keys]) => ({ name, keys }));
 };
 
 /** Whether a repo takes part in publishing and dependency analysis (`LocalRepo.kind`). */

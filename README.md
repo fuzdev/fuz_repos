@@ -27,7 +27,8 @@ fuz_repos is part of the [Fuz stack](https://www.fuz.dev/stack)
 
 fuz_repos runs **deterministic, config-driven operations over a declared set
 of repos** — no LLM in the loop, and the repo set comes from a declared list
-(a `repos.toml` registry, and a `gitops.config.ts` naming a subset of its keys). Publishing is its flagship capability, not its whole
+(a `repos.toml` registry, which the release tasks work over whole, and a `gitops.config.ts`
+naming the keys a dashboard renders). Publishing is its flagship capability, not its whole
 identity. The Rust `repos` tool in this repo (`crates/fuz_repos`) reports
 every declared repo's git state (`repos status`), syncs them (`repos sync`),
 and is the gateway agents push through (`repos push`).
@@ -49,8 +50,10 @@ npm i -D @fuzdev/fuz_repos
 
 - install the `repos` binary, which the tasks read repo state from — it isn't in the npm
   package: in a checkout of this repo, `cargo install --path crates/fuz_repos --locked`
-- configure [`gitops.config.ts`](/gitops.config.ts) as a list of `repos.toml` registry keys —
-  each repo's dir, URL, branch, visibility, and CI come from the registry:
+- for a dashboard, configure [`gitops.config.ts`](/gitops.config.ts) as the list of `repos.toml`
+  registry keys it renders — each repo's dir, URL, branch, visibility, and CI come from the
+  registry. Only `gitops_sync` reads it. The other tasks work over every owned repo in the
+  registry that isn't archived, private ones included, so no list of them is kept in a project:
 
   ```ts
   import type { GitopsConfig } from '@fuzdev/fuz_repos/gitops_config.ts';
@@ -69,8 +72,8 @@ npm i -D @fuzdev/fuz_repos
   (with `"Public Repositories (read-only)"` selected)
   in either `process.env`, a project-local `.env`, or the parent directory at `../.env`
   (`gro task src/tasks/gitops_sync.task.ts` requires it, and you'll need to select options to support private repos)
-- make the tasks you want in files under `src/tasks/`, each passing your config and the handles
-  the task works through, so your own code decides which programs run and what environment they see:
+- make the tasks you want in files under `src/tasks/`, each passing the handles the task works
+  through, so your own code decides which programs run and what environment they see:
 
   ```ts
   // src/tasks/gitops_plan.task.ts
@@ -80,10 +83,7 @@ npm i -D @fuzdev/fuz_repos
   import { create_gitops_plan_task } from '@fuzdev/fuz_repos/gitops_plan_task.ts';
   import { REPOS_PROGRAM_OPTIONS } from '@fuzdev/fuz_repos/operations_defaults.ts';
 
-  import config from '../../gitops.config.ts';
-
   export const task = create_gitops_plan_task(() => ({
-  	config,
   	fs_paths: create_fs_paths(fs),
   	repos: spawn.find('repos', REPOS_PROGRAM_OPTIONS)
   }));
@@ -91,7 +91,7 @@ npm i -D @fuzdev/fuz_repos
 
   `gitops_analyze` and `gitops_validate` take the same, and [`src/tasks/`](/src/tasks) has all six
   to copy, with `#lib/` in place of `@fuzdev/fuz_repos/`. `gitops_run` also takes a shell,
-  `gitops_release` takes git and npm, and `gitops_sync` takes git and the GitHub token
+  `gitops_release` takes git and npm, and `gitops_sync` takes your config, git and the GitHub token
 
 - run `gro task src/tasks/gitops_sync.task.ts` to generate the dashboard's data from the repos
 
@@ -112,9 +112,10 @@ See [CLAUDE.md](CLAUDE.md#architecture) for the main modules and the rules betwe
 ### Running commands across repos
 
 ```bash
-gro task src/tasks/gitops_run.task.ts "npm test"                  # run tests in all repos (parallel, concurrency: 5)
-gro task src/tasks/gitops_run.task.ts "npm audit" --concurrency 3 # limit parallelism
-gro task src/tasks/gitops_run.task.ts "git status" --format json  # JSON output for scripting
+gro task src/tasks/gitops_run.task.ts "git status --short"                      # in every owned repo (parallel, concurrency: 5)
+gro task src/tasks/gitops_run.task.ts "git log -1 --oneline" --concurrency 3    # limit parallelism
+gro task src/tasks/gitops_run.task.ts "[ ! -f package.json ] || npm test"       # npm only where there's a package.json
+gro task src/tasks/gitops_run.task.ts "git status --short" --format json        # JSON output for scripting
 ```
 
 **Features:**
@@ -122,8 +123,8 @@ gro task src/tasks/gitops_run.task.ts "git status" --format json  # JSON output 
 - Parallel execution with configurable concurrency (default: 5)
 - Continue-on-error behavior (shows all results)
 - Structured output formats (text or JSON)
-- Uses lightweight repo path resolution through `repos status`; a
-  configured repo that's missing fails the run, naming it
+- Runs in every owned repo of the registry that isn't archived, resolved through
+  `repos status`; one that isn't cloned fails the run, naming it
 
 ### Generating the dashboard's data
 

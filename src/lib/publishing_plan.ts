@@ -1,5 +1,5 @@
 /**
- * The publishing plan: what a release of the configured packages publishes,
+ * The publishing plan: what a release of the registry's packages publishes,
  * in what versions, and the dependency rewrites that go with it.
  *
  * `generate_publishing_plan` resolves the whole cascade in one pass over the
@@ -30,7 +30,11 @@ import {
 } from './version_utils.ts';
 import type { ChangesetOperations } from './operations.ts';
 import type { RegistryVersion } from './npm_registry.ts';
-import { calculate_dependency_updates, to_dependency_updates } from './publishing_plan_helpers.ts';
+import {
+	calculate_dependency_updates,
+	describe_exact_pins,
+	to_dependency_updates
+} from './publishing_plan_helpers.ts';
 
 export interface VersionChange {
 	package_name: string;
@@ -118,15 +122,15 @@ export interface PublishingPlan {
 	/**
 	 * The packages that publish, grouped by the longest prod/peer path among them.
 	 * A wave's packages don't depend on each other directly for prod or peer, so
-	 * each wave publishes together once the earlier ones are out. In config order
-	 * within a wave.
+	 * each wave publishes together once the earlier ones are out. In the order the
+	 * repos loaded in within a wave.
 	 */
 	waves: Array<Array<string>>;
 	/** Prod/peer dependencies before their dependents. */
 	version_changes: Array<VersionChange>;
 	/**
-	 * Every range that moves, dev ones and private dependents' included, by dependent in config
-	 * order.
+	 * Every range that moves, dev ones and private dependents' included, by dependent in the
+	 * order the repos loaded in.
 	 */
 	dependency_updates: Array<DependencyUpdate>;
 	/**
@@ -139,13 +143,13 @@ export interface PublishingPlan {
 	 * Packages whose current version the registry doesn't show, with no bump
 	 * from their changesets: just published and still propagating, or a publish that
 	 * failed. A package the registry doesn't show at all is here too when another
-	 * configured package has a prod/peer range on it — a first publish npm
+	 * loaded package has a prod/peer range on it — a first publish npm
 	 * answers E404 for until it shows. Empty without registry observations.
 	 */
 	awaiting_registry: Array<AwaitingRegistry>;
 	/**
 	 * Packages the registry doesn't show at all, with no bump from their changesets and
-	 * no configured package depending on them for prod or peer. Most likely they're
+	 * no loaded package depending on them for prod or peer. Most likely they're
 	 * apps or sites that never publish, which `private` would say. Like private
 	 * packages, they get no auto-bump and no dependent's range moves to them, though
 	 * their own ranges move. Empty without registry observations.
@@ -334,12 +338,14 @@ export const generate_publishing_plan = async (
 		);
 	}
 
-	// the final updates over every section, in config order; the prod/peer ones match the pass
+	// the final updates over every section, in the order the repos loaded in; the prod/peer ones match the pass
 	const { dependency_updates, breaking_cascades } = calculate_dependency_updates(
 		repos,
 		targets,
 		changes
 	);
+
+	info.push(...describe_exact_pins(repos, targets));
 
 	const waves = group_into_levels(
 		order,

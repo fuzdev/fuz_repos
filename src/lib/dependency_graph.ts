@@ -1,5 +1,5 @@
 /**
- * The dependency graph between the configured packages, and the grouping of its order into levels.
+ * The dependency graph between the registry's packages, and the grouping of its order into levels.
  * `graph_validation.ts` builds one with its order, levels, and cycles worked out.
  *
  * @module
@@ -253,7 +253,7 @@ export class DependencyGraph {
  * past the deepest of its dependencies in `names`, and dependencies outside
  * `names` don't count. So a level's names never depend on each other directly, and
  * each depends only on names in earlier levels: work within a level can run in
- * parallel. Within a level, names follow `rank` when given (config order, say),
+ * parallel. Within a level, names follow `rank` when given (the order the repos loaded in, say),
  * else `order`.
  *
  * @param order - names with dependencies before dependents (a topological order)

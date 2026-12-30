@@ -48,8 +48,9 @@ tool does the rest between waves. Each `gro task src/tasks/gitops_release.task.t
 release stands from what it observes, so it keeps no state between steps and
 is safe to run any time:
 
-1. **Observe.** It fetches the configured repos (`repos status --fetch`, which
-   moves only remote-tracking refs), loads each `package.json` and its
+1. **Observe.** It fetches every owned repo in the registry that isn't archived
+   (`repos status --fetch`, which moves only remote-tracking refs), leaves out
+   any with neither a `package.json` nor a `Cargo.toml` and says which, loads each `package.json` and its
    changesets, and asks the registry (`npm view`) whether each publishable
    package's current version is out.
 2. **Plan.** It plans the rest of the release from that (see
@@ -79,8 +80,8 @@ Each package lands in one state per step:
 | --- | --- | --- |
 | released | nothing to publish; the registry shows its current version | rewrites dependents still trailing it |
 | pending | changesets, or a dependency forces a bump | publishes in its wave |
-| awaiting the registry | its current version isn't on the registry yet, with no bump from its changesets: still propagating, or a publish that failed — a first publish too, when another configured package depends on it for prod or peer (npm answers E404 until it shows) | holds its dependents; `--wait` waits |
-| never published | the registry doesn't show the package at all, it has no bump from its changesets, and nothing configured depends on it for prod or peer | an update-only leaf like a private package: its own ranges move, and no range moves for it — mark it `private` if it never will publish |
+| awaiting the registry | its current version isn't on the registry yet, with no bump from its changesets: still propagating, or a publish that failed — a first publish too, when another package in the registry depends on it for prod or peer (npm answers E404 until it shows) | holds its dependents; `--wait` waits |
+| never published | the registry doesn't show the package at all, it has no bump from its changesets, and nothing in the registry depends on it for prod or peer | an update-only leaf like a private package: its own ranges move, and no range moves for it — mark it `private` if it never will publish |
 
 The step holds a rewrite or a publish in a repo that isn't ready (see
 [Readiness](#readiness)), naming why, along with what depends on it, and
@@ -163,6 +164,12 @@ first step over a workspace rewrites each prod/peer range behind its
 dependency's current version — `>=` floors included — and auto-bumps the
 dependent. Protocol ranges (`file:`, `workspace:`, `npm:` aliases) never move.
 
+An exact pin never moves either: a range that is one whole version with no
+operator, like `0.6.0`. A pin says the dependency is upgraded by hand, so the
+plan leaves it, names it in a note with the version the release leaves its
+dependency at, and gives the dependent no bump for it. `=0.6.0`, `1.x` and
+`1.2` aren't pins.
+
 Whether a move is **breaking** is measured from the range's base version, not
 just from the dependency's own release: a dependent naming `^0.54.0` whose
 dependency goes `0.55.0 → 0.55.1` skips a breaking minor, so it takes the
@@ -214,8 +221,8 @@ Waves (each publishes together, after the ones above):
 A package's wave is one past the deepest wave among the packages it depends on
 (prod/peer) that also publish; a dependency that doesn't publish doesn't
 count. So a wave's packages never depend directly on each other, and the
-waves are as few as the dependency chains allow. Within a wave, packages follow config
-order. `gro task src/tasks/gitops_analyze.task.ts` shows the same grouping over every package, as
+waves are as few as the dependency chains allow. Within a wave, packages follow the
+order of their registry keys. `gro task src/tasks/gitops_analyze.task.ts` shows the same grouping over every package, as
 dependency levels.
 
 ## Readiness
@@ -296,6 +303,11 @@ Packages with `"private": true` in package.json never publish:
 - A private package carrying its own changeset is flagged in the plan's warnings,
   since that changeset can't be published
 - Dependents can still publish normally
+- A private `package.json` may leave out `name` and `version`: the repo then goes
+  by its registry key, at `0.0.0`
+- A repo the registry declares private is private here whatever its
+  `package.json` says: it's never named to publish, and npm is never asked
+  about it
 - Use for internal tools, test utilities, dev-only packages, and sites
 
 ## Peer Dependency Ranges

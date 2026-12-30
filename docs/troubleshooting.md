@@ -41,9 +41,30 @@ Each problem names a key in `gitops.config.ts`:
 When no `repos.toml` is found walking up from the cwd, pass
 `--registry <path>`.
 
+### "a registry repo can't be loaded" or "registry repos can't be loaded"
+
+The tasks that plan, release, validate, analyze and run work over every owned
+repo in the registry that isn't archived, so each problem names a registry
+key:
+
+- **missing** — `repos sync <key>` clones it. An owned repo that isn't cloned
+  stops the run, since it may depend on what's being released
+- **isn't a git repo** or **probing failed** — `repos status <key>` shows what
+  it found
+
+A repo with neither a `package.json` nor a `Cargo.toml` doesn't stop a run: it's
+left out, and a log line names it.
+
+### "a package name is shared by more than one repo"
+
+A plan keys each repo by its package name, so two repos with one name would
+read as one. The message names the name and the registry keys that share it,
+usually a repo started from a template whose `package.json` still has the
+template's name. Give each its own.
+
 ### "held rewrite of …'s ranges" or "held publish of …"
 
-`gro task src/tasks/gitops_release.task.ts` fetches every npm repo in the config and holds a rewrite
+`gro task src/tasks/gitops_release.task.ts` fetches every owned repo in the registry and holds a rewrite
 or a publish in one that isn't ready, carrying on with the others. It moves no
 repo to get there; each line names what's wrong and the fix:
 
@@ -163,7 +184,7 @@ If it never will publish, mark it `"private": true`.
 ### "never published, with nothing to publish"
 
 The registry doesn't show the package at all, it has no bump from its
-changesets, and no configured package depends on it for prod or peer — an app
+changesets, and no package in the registry depends on it for prod or peer — an app
 or site that never publishes, most likely. It's an update-only leaf, like a
 private package: its own ranges move without an auto-bump, no range moves for
 it, and it doesn't hold the release. A first publish that failed or hasn't shown yet reads the

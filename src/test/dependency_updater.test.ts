@@ -136,6 +136,55 @@ describe('dependency_updater', () => {
 			assert.strictEqual(parsed.dependencies['dep-b'], '^2.0.0'); // unchanged
 		});
 
+		test('writes no name or version into a manifest that had none', async () => {
+			const fs = create_mock_fs_ops();
+			// as a private manifest loads: its identity is the registry's
+			const repo = create_mock_repo({
+				name: 'dev_root',
+				version: '0.0.0',
+				private: true,
+				dev_deps: { 'dep-a': '^1.0.0' }
+			});
+			const package_json_path = join(repo.repo_dir, 'package.json');
+			const before = JSON.stringify(
+				{ private: true, devDependencies: { 'dep-a': '^1.0.0' } },
+				null,
+				'\t'
+			);
+			fs.set(package_json_path, before);
+
+			await update_package_json(repo, to_updates(repo, new Map([['dep-a', '1.1.0']])), {
+				git_ops: create_trackable_git_ops(),
+				fs_ops: fs,
+				npm_ops: create_mock_npm_ops()
+			});
+
+			const parsed = JSON.parse(fs.get(package_json_path)!);
+			assert.deepEqual(parsed, { private: true, devDependencies: { 'dep-a': '^1.1.0' } });
+		});
+
+		test('leaves an exact pin as it is, whatever it is handed', async () => {
+			const fs = create_mock_fs_ops();
+			const repo = create_mock_repo({ name: 'test-pkg', deps: { 'dep-a': '1.0.0' } });
+			const package_json_path = join(repo.repo_dir, 'package.json');
+			const before = JSON.stringify(
+				{ name: 'test-pkg', version: '1.0.0', dependencies: { 'dep-a': '1.0.0' } },
+				null,
+				'\t'
+			);
+			fs.set(package_json_path, before);
+			const git_ops = create_trackable_git_ops();
+
+			await update_package_json(repo, to_updates(repo, new Map([['dep-a', '1.1.0']])), {
+				git_ops,
+				fs_ops: fs,
+				npm_ops: create_mock_npm_ops()
+			});
+
+			assert.strictEqual(fs.get(package_json_path), before);
+			assert.deepEqual(git_ops.commits, []);
+		});
+
 		test('updates devDependencies', async () => {
 			const fs = create_mock_fs_ops();
 			const repo = create_mock_repo({
@@ -259,7 +308,7 @@ describe('dependency_updater', () => {
 			const repo = create_mock_repo({
 				name: 'test-pkg',
 				deps: {
-					'dep-a': '1.0.0'
+					'dep-a': '1.x'
 				}
 			});
 
@@ -271,7 +320,7 @@ describe('dependency_updater', () => {
 						name: 'test-pkg',
 						version: '1.0.0',
 						dependencies: {
-							'dep-a': '1.0.0'
+							'dep-a': '1.x'
 						}
 					},
 					null,
@@ -338,7 +387,7 @@ describe('dependency_updater', () => {
 			const repo = create_mock_repo({
 				name: 'test-pkg',
 				deps: {
-					'dep-a': '1.0.0'
+					'dep-a': '1.x'
 				}
 			});
 
@@ -350,7 +399,7 @@ describe('dependency_updater', () => {
 						name: 'test-pkg',
 						version: '1.0.0',
 						dependencies: {
-							'dep-a': '1.0.0'
+							'dep-a': '1.x'
 						}
 					},
 					null,

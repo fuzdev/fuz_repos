@@ -68,10 +68,9 @@ of repos — and is the gateway agents use for sensitive git operations.**
   policy lives in one place. Write authority is derived from the registry's
   owner accounts, never declared per repo.
 
-The package is **fuz_repos**, with a `repos` binary. The `gitops_*` task names,
-`Gitops*` identifiers and `gitops.config.ts` keep an older name: "GitOps" names
-the inverse relationship (git as the desired state, infrastructure as the
-target), where this tool treats the repos themselves as the target.
+The package is **fuz_repos**, with a `repos` binary. Its Gro tasks, their
+identifiers and the config file are named `gitops` (`gitops_*`, `Gitops*`,
+`gitops.config.ts`).
 
 ### Capability tiers
 
@@ -232,7 +231,8 @@ moving repos is `repos sync`'s, and installing dependencies is out of scope.
 ## Architecture
 
 ```
-gitops.config.ts (registry keys) -> repos status --json -> local repos -> GitHub API -> repos.ts -> UI components
+dashboard:    gitops.config.ts (registry keys) -> repos status --json -> local repos -> GitHub API -> repos.ts -> UI components
+release step: repos.toml (owned, unarchived) -> repos status --fetch --json -> manifests + changesets -> npm registry -> plan -> rewrites (--wetrun), the wave to publish
 ```
 
 ### Key files
@@ -240,11 +240,11 @@ gitops.config.ts (registry keys) -> repos status --json -> local repos -> GitHub
 The TS files are under `src/lib/`.
 
 - `gitops_task_helpers.ts` - `GitopsTaskDeps`, what every factory takes;
-  `resolve_registry_repos` (every owned repo → `repos status` → checkouts) and
+  `resolve_registry_repos` (every owned repo that isn't archived → `repos status`
+  → checkouts), for the tasks that plan, release, validate, analyze and run, and
   `get_registry_ready` (plus loading each repo's manifest, no module analysis),
-  for the tasks that plan, release, validate, analyze and run;
-  `resolve_gitops_repos` (config keys → checkouts), for the dashboard's sync;
-  `log_readiness_block`
+  for all of those but run; `resolve_gitops_repos` (config keys → checkouts), for
+  the dashboard's sync; `log_readiness_block`
 - `repo_readiness.ts` - pure readiness predicates over the report's entries: at
   rest (the diagnostics' block), ready to rewrite or publish
   (`check_release_readiness`, the release step's holds), and ready to generate
@@ -327,9 +327,10 @@ private one with no `version` (a development root, e.g. `tsv`), loads as a
 (CI status, PRs, identity) but are excluded from publishing and dependency
 analysis: `generate_publishing_plan`, `analyze_repos`, and the release step
 filter to `repo_is_npm` first. A repo with neither manifest fails a load
-by key (`local_repo_load`), and a task over the whole registry leaves it out
-and names it. A private `package.json` may leave out `name` and `version`, and
-the repo then goes by its registry key.
+by key (`local_repo_load`), and the tasks that plan, release, validate and
+analyze leave it out and name it in a log line (`gitops_run` runs there too). A
+private `package.json` may leave out `name` and `version`, and the repo then
+goes by its registry key.
 
 ### Machine-readable stdout
 
@@ -348,11 +349,8 @@ registry through `repos status --json`, so the tasks need the `repos`
 binary on `PATH` (`cargo install --path crates/fuz_repos --locked`, from a
 fuz_repos checkout — the npm package doesn't carry it; git 2.44+, and busy
 detection needs Linux) and a registry `repos` can find from the cwd, or
-`--registry <path>`. Only the dashboard's task file imports the config. The others
-resolve the whole registry (`resolve_registry_repos`): a third-party reference and
-an archived repo are left out, an owned repo that isn't cloned fails the run, and
-one with neither a `package.json` nor a `Cargo.toml` is left out of a plan and
-named in a log line.
+`--registry <path>`. An owned repo that isn't cloned fails a run over the whole
+registry (`resolve_registry_repos`), unless it's archived.
 
 A public package's config can't list a repo the registry declares private, since
 the generated `repos.json` would publish its metadata. `gitops_sync` refuses one
@@ -374,8 +372,10 @@ parameter instead of an operations interface. They open a file by its path
 repo, because a repo's `package.json` may be a symlink out of it, which a
 handle refuses.
 
-See `src/lib/operations.ts` - all external dependencies (git, npm, fs, and the
-`repos` binary) are defined as interfaces. Tests provide mock implementations;
+`src/lib/operations.ts` defines the interfaces for changesets, git writes, npm,
+the filesystem, and the `repos` binary. Other side effects are injected where
+they're used, like `fetch` in `fetch_repo_data.ts` and the shell in
+`gitops_run_task.ts`. Tests provide mock implementations;
 `create_mock_repos_ops` injects a `repos status --json` document, so no test
 spawns the binary.
 

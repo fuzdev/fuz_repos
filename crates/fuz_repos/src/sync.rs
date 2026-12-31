@@ -266,16 +266,16 @@
 //! working tree run under `CHECKOUT_TIMEOUT`, not the local timeout: git
 //! killed mid-checkout leaves the files half-written.
 //!
-//! **What runs.** The runner's hardening holds (the `git` module doc): no
-//! hook, fsmonitor, or alternate-refs command runs, so nothing a fetch or
-//! fast-forward brings in is executed — the `reference-transaction` hook
-//! included, and `send-pack` runs no `pre-push` hook at all. Programs the
+//! **What runs.** The runner's hardening holds (`fuz_git`'s `runner` module
+//! doc): no hook, fsmonitor, or alternate-refs command runs, so nothing a
+//! fetch or fast-forward brings in is executed — the `reference-transaction`
+//! hook included, and `send-pack` runs no `pre-push` hook at all. Programs the
 //! local config names — filter drivers such as Git LFS's smudge, the gpg
 //! program `merge.verifySignatures` calls, SSH as configured
-//! (`core.sshCommand`) — are the user's own and run as in any merge,
-//! checkout, or push they'd make. A merge driver is the exception: a
-//! rebase's replay runs none, since one that merges a path settles a
-//! conflict, which the tool never does.
+//! (`core.sshCommand`) — are the user's own and run as in any merge, checkout,
+//! or push they'd make. A merge driver is the exception: a rebase's replay
+//! runs none, since one that merges a path settles a conflict, which the tool
+//! never does.
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;

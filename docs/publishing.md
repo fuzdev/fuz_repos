@@ -19,7 +19,7 @@ and the plan behind them.
 ## Quick Start
 
 ```bash
-# 1. Fetch, fast-forward what's behind, push what's ahead (repos off their branch or dirty are yours to move)
+# 1. Fetch, fast-forward what's behind, rebase what diverged where it's safe, push what's ahead (repos off their branch or dirty are yours to move)
 repos sync
 
 # 2. Validate: the dependency analysis, the plan, and the CI check (writes nothing in git)
@@ -48,9 +48,10 @@ tool does the rest between waves. Each `gro task src/tasks/gitops_release.task.t
 release stands from what it observes, so it keeps no state between steps and
 is safe to run any time:
 
-1. **Observe.** It fetches every owned repo in the registry that isn't archived
-   (`repos status --fetch`, which moves only remote-tracking refs), leaves out
-   any with neither a `package.json` nor a `Cargo.toml` and says which, loads each `package.json` and its
+1. **Observe.** It fetches the registry's owned repos that aren't pinned
+   (`repos status --fetch`, which moves only remote-tracking refs), takes the
+   `[repos]` entries that aren't archived, leaves out any with neither a
+   `package.json` nor a `Cargo.toml` and says which, loads each `package.json` and its
    changesets, and asks the registry (`npm view`) whether each publishable
    package's current version is out.
 2. **Plan.** It plans the rest of the release from that (see
@@ -167,8 +168,8 @@ dependent. Protocol ranges (`file:`, `workspace:`, `npm:` aliases) never move.
 An exact pin never moves either: a range that is one whole version with no
 operator, like `0.6.0`. A pin says the dependency is upgraded by hand, so the
 plan leaves it, names it in a note with the version the release leaves its
-dependency at, and gives the dependent no bump for it. `=0.6.0`, `1.x` and
-`1.2` aren't pins.
+dependency at, if that differs from the pin, and gives the dependent no bump
+for it. `=0.6.0`, `1.x` and `1.2` aren't pins.
 
 Whether a move is **breaking** is measured from the range's base version, not
 just from the dependency's own release: a dependent naming `^0.54.0` whose
@@ -179,9 +180,12 @@ partway, or a release made by hand — come out right. When either version isn't
 
 When a package appears in both production/peer and dev dependencies,
 production/peer takes priority for dependency graph calculations. A rewrite
-moves each prod, peer, and dev section that names the dependency, each keeping
-its own prefix (`>=0.79.0` beside `^0.79.0`), in one commit. The plan's diffs show the ranges
-as they'll be written with the default `--range_strategy`.
+moves each prod, peer, and dev range on the dependency that is due by the rules
+above, each keeping its own prefix (`>=0.79.0` beside `^0.79.0`), in one commit;
+an exact pin in one of the sections stays. A range with no prefix that isn't a
+pin, like `1.x`, takes `--range_strategy`'s (`^` by default), and `*` always
+takes `^`. The plan's diffs show the ranges as they'll be written with the
+default `--range_strategy`.
 
 ## The Plan
 
@@ -190,20 +194,23 @@ as they'll be written with the default `--range_strategy`.
 - **Offline prediction** of the whole release: the waves, the version changes,
   and the dependency rewrites
 - Shows every publishing scenario: explicit changesets, bump escalation,
-  auto-generated changesets, and no changes — each package in exactly one
+  auto-generated changesets, and no changes. A package whose changesets give it
+  no bump, when no dependency update requires one, or a private one with a
+  changeset, is in none of them: the warnings name it
 - Asks no registry, so it counts every current version as released: a range
   trailing one shows as a rewrite (with the bump it implies), and nothing is
   awaiting the registry. `gro task src/tasks/gitops_release.task.ts` plans the same way from what the
   registry shows
 - `--format json` carries `waves`, `no_changes` (package names) apart from
   `info` (informational sentences: excluded non-npm repos, dev dependency
-  cycles), and the registry fields `awaiting_registry` and `never_published`
+  cycles, exact pins the release leaves at another version), and the registry
+  fields `awaiting_registry` and `never_published`
 - Read-only - moves no ref and writes nothing in git
 - Reads each repo's `package.json` (name, version, dependencies) and its
   changesets, with no module analysis, so it needs no `node_modules` and
   writes no library cache
 - Reads each repo's working tree **as-is** (whatever branch is checked out, even
-  with uncommitted changes), and prints a readiness block naming each repo not
+  with uncommitted changes), and prints a readiness block naming each npm repo not
   at rest (see [Readiness](#readiness)), so a plan over a feature branch says
   so. Run `repos sync` beforehand so the plan reflects the canonical branches
   rather than your local checkout.
@@ -246,8 +253,10 @@ package depending on it for prod or peer, however deep. Their other
 rewrites go ahead.
 
 A held repo is named with what's wrong and the fix; the step never moves a
-repo. `repos sync` fast-forwards what's behind; the rest (switching branch,
-committing, stashing, or discarding changes, finishing a rebase) is yours.
+repo. `repos sync` fast-forwards what's behind and rebases a diverged registry
+branch where that's safe ([when](repos.md#repos-sync)); the rest (switching
+branch, committing, stashing, or discarding changes, finishing a rebase, any
+other divergence) is yours.
 
 A branch **ahead** of origin is ready: origin's tip is an ancestor, so the
 plan misses nothing, and `gro publish`'s push is still a fast-forward that
@@ -355,18 +364,19 @@ piping.
 
 ```bash
 # Create a changeset for your package
-cd my-package
+cd ../my-package
 gro changeset
 # Follow prompts to describe changes
 git add .changeset
 git commit -m "add changeset"  # the step holds a repo with uncommitted changes
+cd -  # back to the project with the gitops tasks
 
 # See what the step would do
 gro task src/tasks/gitops_release.task.ts
 # Publish now (one 2FA window):
 #   cd ../my-package && gro publish
 
-cd ../my-package && gro publish
+(cd ../my-package && gro publish)
 
 # Rewrite its dependents once it shows on the registry, and name the next wave
 gro task src/tasks/gitops_release.task.ts --wetrun --wait

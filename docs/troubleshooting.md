@@ -12,9 +12,9 @@ Common errors and their fixes for fuz_repos.
 ### "the `repos` binary was not found on PATH" or "prints status format …"
 
 Every task reads repo state from `repos status --json`, and the `repos` binary
-isn't in the npm package. Install it from a checkout of this repo at the
-version of `@fuzdev/fuz_repos` you use — its format version must match the
-package's:
+isn't in the npm package. Install it from a checkout of this repo at the tag of
+the `@fuzdev/fuz_repos` version you use (`v<version>`), since its format version
+must match the package's:
 
 ```bash
 cargo install --path crates/fuz_repos --locked
@@ -52,8 +52,9 @@ key:
 - **isn't a git repo** or **probing failed** — `repos status <key>` shows what
   it found
 
-A repo with neither a `package.json` nor a `Cargo.toml` doesn't stop a run: it's
-left out, and a log line names it.
+A repo with neither a `package.json` nor a `Cargo.toml` doesn't stop a run.
+`gitops_run` runs its command there too, and the others leave it out and name it
+in a log line.
 
 ### "a package name is shared by more than one repo"
 
@@ -66,12 +67,13 @@ template's name. Give each its own.
 
 `gro task src/tasks/gitops_release.task.ts` fetches every owned repo in the registry and holds a rewrite
 or a publish in one that isn't ready, carrying on with the others. It moves no
-repo to get there; each line names what's wrong and the fix:
+repo to get there; each line names what's wrong, and most name the fix:
 
 - **…'s repo isn't ready, so whether it has more to publish can't be read** —
   a dependency's repo is held (its own lines say why), and it may hide a
   changeset, so this dependent waits with it: fix that repo and step again
-
+- **waiting for …@… to show on the registry** — a dependency's version isn't out
+  yet: see ["Awaiting the registry"](#awaiting-the-registry)
 - **on `feature`, not `main`** (or **detached at …**) — the primary checkout
   isn't on the branch the registry entry follows: switch back once the work
   there is committed or stashed
@@ -89,6 +91,10 @@ repo to get there; each line names what's wrong and the fix:
 - **`main` tracks no upstream on origin**, **tracks an upstream gone from
   origin**, or **isn't compared with origin** — set or repoint its upstream;
   `repos status <key>` says what it found
+- **`main` is shallow and not at origin's tip** — `repos sync <key>` moves it
+  when it has no local-only commits; otherwise it's yours to move
+- **`main` tracks an upstream origin's fetch refspec doesn't map** — fix the
+  refspec by hand
 - **fetching origin failed (…)** — fix the remote (network, auth, a gone ref)
   and rerun; `repos status --fetch <key>` retries the fetch
 - **another live Claude Code session works in its checkout (pid …)** — the
@@ -132,13 +138,12 @@ Each line names the repo, what it lacks, and the fix — `npm install`,
 installs nothing, and `--allow_dirty` doesn't reach this refusal.
 `gro task src/tasks/gitops_sync.task.ts --check` reports it too.
 
-The other tasks (`gitops_analyze`, `gitops_plan`, `gitops_release`,
-`gitops_validate`) load each repo from its `package.json` alone — no module
-analysis and no `.gro/library.json` — so loading needs no installed
-dependencies (the `gro publish` you run in each repo does). A `.gro/library.json` cached by an analysis without the
-dependencies (another `library_load_from_repo` caller, or an older
-fuz_repos) stays at its commit: if the dashboard shows `any` for a repo whose
-dependencies are installed, delete it and run `gro task src/tasks/gitops_sync.task.ts` again.
+The other tasks run no module analysis, so the repos they read need no installed
+dependencies (the `gro publish` you run in each repo needs them).
+
+A `.gro/library.json` cached by an analysis without the dependencies stays at its
+commit: if the dashboard shows `any` for a repo whose dependencies are installed,
+delete that file and run `gro task src/tasks/gitops_sync.task.ts` again.
 
 ### "not generating the site data: these repos aren't on GitHub"
 
@@ -218,7 +223,7 @@ A republishing dependent whose `package.json` already names the new version
 fails here too: it changed after the step read it, and skipping its rewrite
 would drop its auto-changeset.
 
-### "npm authentication failed" or `E401`/`ENEEDAUTH`/`EOTP` from `gro publish`
+### `E401`, `ENEEDAUTH`, or `EOTP` from `gro publish`
 
 Log in to npm, and have the one-time password ready: npm asks for it per
 publish unless its 2FA window is still open, which is why a wave is best
@@ -278,7 +283,7 @@ This happens when:
 
 - A dependency was released with a new version
 - Your package names that dependency in dependencies or peerDependencies, in
-  a range whose base version is older
+  a range, not an exact pin, whose base version is older
 
 This is correct behavior - packages must republish when their dependencies
 change. A range that lagged behind before the release counts too: the step
@@ -295,7 +300,7 @@ mid-operation, or out of sync with origin as of the last fetch. To run against
 each repo's registry branch with the latest changes:
 
 ```bash
-repos sync       # fetch, fast-forward what's behind, push what's ahead
+repos sync       # fetch, fast-forward what's behind, rebase what diverged where it's safe, push what's ahead
 gro task src/tasks/gitops_plan.task.ts  # then read the repos at rest
 ```
 

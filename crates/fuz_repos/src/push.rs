@@ -63,25 +63,26 @@
 //! under its own name and made its upstream, as `git push -u` does
 //! (`Actor::create`, the `sync` module doc says how). Only such a branch:
 //! one with a live upstream on origin pushes as it would without the flag,
-//! and one tracking another remote, or origin's branch under another name,
-//! stays `NoUpstream`. A branch origin already has at another commit is
-//! never overwritten or adopted (`RemoteBranchExists`), and one the fetch
-//! refspec leaves out can't be tracked (`NeedsHuman`, `unmapped`). Every
-//! hold on a push holds a creation, the failed fetch included. In an
-//! archived repo such a branch is `NeedsHuman` (`archived_ahead`), with or
-//! without the flag. An agent is refused it before anything runs
-//! (`check_new_branch`).
+//! and one tracking another remote, or a differently named branch of
+//! origin's that is gone, stays `NoUpstream`. A branch origin already has at
+//! another commit is never overwritten or adopted (`RemoteBranchExists`), and
+//! one the fetch refspec leaves out can't be tracked (`NeedsHuman`,
+//! `unmapped`). Every hold on a push holds a creation, the failed fetch
+//! included. In an archived repo such a branch is `NeedsHuman`
+//! (`archived_ahead`), with or without the flag. An agent is refused it before
+//! anything runs (`check_new_branch`).
 //!
 //! **Git LFS pointers hold it.** The tool runs no hook, so Git LFS's own
 //! upload before a push never runs: a branch whose push — a rebase's, or a
 //! creation's — would send a Git LFS pointer origin doesn't hold yet (the
 //! `lfs` module says how that's read) is held (`lfs_objects`), and so is one
-//! whose range is too large to read for them (`lfs_unscanned`). Once the
-//! objects are uploaded (`git lfs push origin <branch>`), `--lfs-uploaded`
-//! lifts that hold alone: classify names it after every other, so a branch
-//! it holds has no other. Anyone may pass it, an agent included: it's the
-//! caller's word, and a host that checks the objects (GitHub) still refuses
-//! a push whose objects aren't there; one that doesn't takes it.
+//! whose objects are too many, or too slow, to read for them
+//! (`lfs_unscanned`). Once the objects are uploaded (`git lfs push origin
+//! <branch>`), `--lfs-uploaded` lifts that hold alone: classify names it after
+//! every other, so a branch it holds has no other. Anyone may pass it, an
+//! agent included: it's the caller's word, and a host that checks the objects
+//! (GitHub) still refuses a push whose objects aren't there; one that doesn't
+//! takes it.
 //!
 //! **An agent may run it** without `--new-branch`: its push, and the
 //! rebase before it, is classified and made as a person's. It's the path

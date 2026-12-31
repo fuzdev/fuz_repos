@@ -464,9 +464,10 @@ pub enum BranchHold {
     /// hold, since it's the one `repos push --lfs-uploaded` lifts, once the
     /// user has uploaded them (`git lfs push origin <branch>`).
     LfsObjects,
-    /// The push would send more objects than the scan for Git LFS pointers
-    /// reads, so whether it adds one is unknown: held, and lifted, as
-    /// `LfsObjects` is.
+    /// The scan for Git LFS pointers couldn't read all the push would send
+    /// (too many objects, or a read past the runner's timeout or output cap),
+    /// so whether it adds one is unknown: held, and lifted, as `LfsObjects`
+    /// is.
     LfsUnscanned,
 }
 

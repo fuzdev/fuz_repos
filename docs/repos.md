@@ -14,6 +14,7 @@ the per-command reference.
 - [Install](#install)
 - [Commands](#commands)
 - [Finding the registry](#finding-the-registry)
+- [The registry file](#the-registry-file)
 - [`repos status`](#repos-status)
 - [At rest](#at-rest)
 - [`repos status --brief`](#repos-status---brief)
@@ -52,9 +53,9 @@ repos status --fetch         # fetch owned entries (and references asked for) fr
 repos status --references    # preview refreshing every third-party reference, as sync --references would (no targets with it)
 repos status --jobs 4 --timings # parallelism (default 16), and per-phase timings on stderr
 repos status --brief [<path>] # one line on the checkout holding the path (default: the cwd), or nothing — a SessionStart hook's nudge
-repos sync                   # fetch as status --fetch does, then fast-forward, move, rebase, push, and clone what's safe; report outcomes
+repos sync                   # fetch as status --fetch does, plus the tags a plain git fetch would bring, then fast-forward, move, rebase, push, and clone what's safe; report outcomes
 repos sync gro --json        # narrowed to targets; --json prints the versioned outcome report
-repos sync --verbose         # plus a block per entry: the state sync acted on
+repos sync --verbose         # plus stash counts, unscoped sessions, each dirty worktree's own uncommitted item, the names of the tags created, and a block per entry: the state sync acted on
 repos sync --jobs 4 --timings # as under status; push takes both too
 repos sync typescript prettier # a named third-party reference is refreshed: fetched over HTTPS, then ff'd or moved where clean
 repos sync --references      # refresh every third-party reference too (never a pin); alone — with targets it's a usage error
@@ -105,18 +106,84 @@ told apart from a workspace under a dotfiles `$HOME`. The rustdoc of
 search or check, unless `--root <dir>` names it; `--root` alone skips the
 check too.
 
+## The registry file
+
+```toml
+owners = ["me"] # accounts whose repos the tool may write to
+
+[repos.app]
+url = "https://github.com/me/app"
+visibility = "public"
+purpose = "what it is, in a line"
+
+[references.lib]
+url = "https://github.com/them/lib"
+purpose = "why it's here"
+shallow = true
+```
+
+`[repos.<key>]` holds owned repos: the account in its `url` must be in `owners`.
+`[references.<key>]` holds checkouts kept to read: third-party clones, which are
+read-only, and owned forks. Write authority comes from `owners` alone. A `url` is
+`https://<host>/<account>/<name>`; owned repos are cloned and pushed over SSH all
+the same.
+
+- both tables: `url` and `purpose` (required), `dir` (default: the `url`'s last
+  segment), `upstream` (what a fork forked; never fetched), and `branch` (the
+  branch the entry follows: `main` by default for a repo, none for a reference)
+- repos: `visibility` (required, `public` or `private`), `ci` (default: true when
+  public), `archived` (never pushed), and `requires` and `consults` (keys of the
+  other entries it needs, or is read against)
+- references: `pinned` (cloned when missing, then never fetched, moved, or
+  pushed), `shallow` (cloned with `--depth 1`), and `sparse` (the one subtree to
+  check out)
+
+Parsing is strict: an unknown field is an error. So is an entry whose `dir` isn't
+one plain name, two entries with one dir, a key in both tables, a key that is
+another entry's dir, a reference with an `upstream` whose own `url` isn't owned,
+and a `requires` or `consults` target that names no entry, names the repo itself,
+or is in both lists. A file that doesn't parse reports its first error; once it
+parses, every broken rule is reported at once. Either way it exits `2`. The
+rustdoc of `registry.rs` has the details.
+
 ## `repos status`
 
 `repos status` reports every registry entry's branches and their relation to
 origin, uncommitted work in each checkout (linked worktrees too), what needs a
 human, which checkouts another live Claude Code session is working in, and the
 clones at the workspace root the registry doesn't name, grouped by what to do
-next: `sync would` lists what `repos sync` would do — `push`, `ff`, `move`,
-`rebase` (a diverged registry branch: see [`repos sync`](#repos-sync)),
-`clone` — `held` what it would but for a hold, and `needs human` what it
-leaves to a person, a diverged branch it doesn't rebase among them. It reads local refs alone; `--fetch` refreshes them first (see
+next. It reads local refs alone; `--fetch` refreshes them first (see
 [Fetching](#fetching)). Without `--fetch` it writes nothing: optional locks
 are off (`GIT_OPTIONAL_LOCKS=0`), and so is lazy fetching.
+
+The text's groups print in this order, each only when it has something:
+
+- `visibility` — a repo declared private that anyone can read, checked only on a
+  run that fetches
+- `failed` — a probe, a fetch, or a visibility check that failed, busy detection
+  unavailable, and in sync's report a push, a clone, or another action that failed
+- `needs human` — what sync leaves to a person, a diverged branch it doesn't
+  rebase among them
+- `origin drift` — an `origin` that isn't the registry's repo, and how to fix it
+- `sync would` — what `repos sync` would do: `refresh` (a
+  [reference](#third-party-references)), `push`, `ff`, `move`, `rebase` (a
+  diverged registry branch: see [`repos sync`](#repos-sync)), `clone`. In sync's
+  own report it's `synced`, what it did
+- `held` — what it would do but for a hold
+- `local-only` — branches with commits on no remote that sync never pushes
+- `uncommitted` — dirty checkouts
+- `cleanup` — branches likely merged (each with its worktree, when that can go
+  too), and worktrees whose dir is gone, each with what to do about it or what
+  removing it would discard; the tool removes none of them
+- `unregistered` — dirs directly under the workspace root that hold a checkout no
+  entry names: a clone, a worktree, one moved by hand (with the repair, when it's
+  safe), or one whose git dir is gone or is another checkout's; and any clone a
+  sync didn't finish. Left out when the run names targets
+- `stashes`, and `unscoped` (live sessions in no entry's checkout) — under
+  `--verbose` alone
+
+The other entries are only counted, at the start of the last line
+([At rest](#at-rest) says how).
 
 How fresh the remote view is (`fetched_at`, the footer's oldest and its
 `never` count) is the newest non-empty `FETCH_HEAD` across the repo's git
@@ -152,9 +219,12 @@ re-deriving it from the checkout and its branches:
 `at_rest` itself is `null` exactly when `checkouts` is empty: the entry is
 missing or not a repo, or its probe failed (`probe_error`). A pin's facts are
 decided as any entry's; that it's pinned is its own field. The text
-summary's `clean · on branches · pinned` counts read `on_branch`. The gitops
+summary's `clean · on branches · pinned` counts take only the entries no group
+lists (`stashes` aside): the pinned ones, those `on_branch` says are on another
+branch, and the rest as `clean`. The gitops
 tasks read readiness from these facts: `gro task src/tasks/gitops_release.task.ts` holds a rewrite
-or publish in a repo not at rest (see [Publishing](publishing.md#readiness)),
+or publish in a repo not at rest, unless its branch is only ahead of origin (see
+[Publishing](publishing.md#readiness)),
 `gro task src/tasks/gitops_sync.task.ts` refuses one off its branch, dirty, or mid-operation (see
 [Troubleshooting](troubleshooting.md)), and the diagnostics list them.
 
@@ -230,8 +300,9 @@ does ([clones](#cloning-missing-entries)).
 **Failures.** Each failed fetch gets a kind (`ref_gone`, `unreachable`,
 `repo_not_found`, `timed_out`, …, else `failed` with git's line).
 
-**Visibility.** Each `[repos]` entry declared private gets an anonymous `git
-ls-remote` of its HTTPS URL with no credential in reach — readable means it
+**Visibility.** Every run that fetches (`status --fetch`, `sync`, `push`) also
+checks each `[repos]` entry it covers that is declared private, with an anonymous
+`git ls-remote` of its HTTPS URL with no credential in reach — readable means it
 leaked, printed first as `visibility`.
 
 **Confinement.** The fetch writes remote-tracking refs, the objects behind
@@ -518,7 +589,7 @@ checked out in several checkouts is held too (`several_checkouts`).
 **Git LFS pointers hold it.** `repos` runs no hook, so Git LFS's `pre-push`
 upload never runs. A push, a rebase's, or a `--new-branch` creation that would
 send a Git LFS pointer is held (`lfs_objects`), and so is one whose objects are
-too many to read for them (`lfs_unscanned`); `sync` holds the same, and
+too many, or too slow, to read for them (`lfs_unscanned`); `sync` holds the same, and
 `status` previews it. A pointer is read from the objects alone, never from
 `.gitattributes`: a blob under 1024 bytes whose first non-blank line is `version
 https://git-lfs.github.com/spec/v1` (or one of the two older spec URLs Git LFS
@@ -555,11 +626,11 @@ never overwritten — then, as `git push -u`, the remote-tracking ref by
 compare-and-swap on none and `branch.<b>.remote`/`.merge`, and reads
 `created`.
 
-A branch with a live upstream pushes as without the flag; one tracking
-another remote, or origin's branch under another name, stays `no_upstream`;
-one origin already has at another commit reads `remote_branch_exists` (never
-adopted: set the upstream by hand), and one the fetch refspec leaves out
-`needs_human` (`unmapped`). A run stopped between creating the branch and
+A branch with a live upstream on origin, whatever its name there, pushes as
+without the flag; one tracking another remote, or a differently named branch
+of origin's that is gone, stays `no_upstream`; one origin already has at another
+commit reads `remote_branch_exists` (never adopted: set the upstream by hand),
+and one the fetch refspec leaves out `needs_human` (`unmapped`). A run stopped between creating the branch and
 setting its upstream is finished by the next `--new-branch`: the branch is on
 origin at the very commit, the lease reads it up to date, and the upstream is
 set.
@@ -600,11 +671,8 @@ Permission rules hold in every permission mode but match a command's prefix
 alone, so a push spelled another way slips past them: guidance, not a
 boundary — the host's own rules are the floor.
 
-An agent's `repos push` may [rebase its branch first](#repos-push-the-gateway),
-when the registry's branch diverged (another machine, or another session,
-pushed to it meanwhile) and the checkout is clean. The report's `rebased` line
-is the agent's cue that the commit ids it reported earlier are stale and that
-its checks ran on the old base.
+A push may rebase the branch first, and the report's `rebased` line is an
+agent's cue that it did: [what that changes](#repos-push-the-gateway).
 
 ## Third-party references
 
@@ -699,8 +767,9 @@ The rustdoc of `clone.rs` has the recipe.
   among them ([Push outcomes](#push-outcomes)); or, under any command, a
   fatal I/O error
 - `2` when the caller must change something — usage, a missing or invalid
-  registry, git missing or too old, an unknown target, a refused root
-  (`root_in_entry`, `root_git_symlink`), and `push`'s usage cases
+  registry, git missing or too old, an unknown target, a `--root` that isn't a
+  directory, a refused root (`root_in_entry`, `root_git_symlink`), and `push`'s
+  usage cases
 
 A fatal error prints `error: …` and `hint: …` on stderr; under `--json` it
 also prints one error document on stdout, in place of the report — except a usage
@@ -722,7 +791,10 @@ its document's shape, new fields and variants included, since consumers
 parse with strict objects and closed unions; an absent value is `null`, never
 an omitted key; the sync and push versions move
 with every status bump. The crate version doesn't track the formats, so a
-consumer checks the one it parses.
+consumer checks the one it parses. The `gitops_*` tasks parse one status version
+and stop on any other, older or newer, with nothing rewritten, generated, or run:
+install the `repos` built from the release you use
+([Troubleshooting](troubleshooting.md#common-errors)).
 
 ## Testing
 

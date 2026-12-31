@@ -51,8 +51,8 @@ npm i -D @fuzdev/fuz_repos
 - install the `repos` binary, which the tasks read repo state from — it isn't in the npm
   package: in a checkout of this repo, `cargo install --path crates/fuz_repos --locked`
 - for a dashboard, configure [`gitops.config.ts`](/gitops.config.ts) as the list of `repos.toml`
-  registry keys it renders — each repo's dir, URL, branch, visibility, and CI come from the
-  registry. Only `gitops_sync` reads it. The other tasks work over every owned repo in the
+  registry keys it renders ([the registry's format](docs/repos.md#the-registry-file)) — each
+  repo's dir, URL, branch, visibility, and CI come from the registry. Only `gitops_sync` reads it. The other tasks work over every owned repo in the
   registry that isn't archived, private ones included, so no list of them is kept in a project:
 
   ```ts
@@ -91,14 +91,17 @@ npm i -D @fuzdev/fuz_repos
 
   `gitops_analyze` and `gitops_validate` take the same, and [`src/tasks/`](/src/tasks) has all six
   to copy, with `#lib/` in place of `@fuzdev/fuz_repos/`. `gitops_run` also takes a shell,
-  `gitops_release` takes git and npm, and `gitops_sync` takes your config, git and the GitHub token
+  `gitops_release` takes git and npm, and `gitops_sync` takes your config, git and the GitHub token.
+  Those two fetch, so they open `repos` with `{ pass_env: 'all' }`, for your SSH agent and
+  credential helpers
 
 - run `gro task src/tasks/gitops_sync.task.ts` to generate the dashboard's data from the repos
 
 ## Architecture
 
 ```
-gitops.config.ts (registry keys) → repos status --json → local repos → GitHub API → repos.ts → UI components
+dashboard:    gitops.config.ts (registry keys) → repos status --json → local repos → GitHub API → repos.ts → UI components
+release step: repos.toml (owned, unarchived) → repos status --fetch --json → manifests + changesets → npm registry → plan → rewrites (--wetrun), the wave to publish
 ```
 
 - **Operations pattern**: Dependency injection for side effects (git, npm, fs, `repos`)
@@ -146,7 +149,6 @@ one behind origin.
 gro task src/tasks/gitops_validate.task.ts           # run all validation checks (analyze + plan + CI reconcile)
 gro task src/tasks/gitops_analyze.task.ts            # analyze dependency graph, levels, and cycles
 gro task src/tasks/gitops_plan.task.ts               # the release's waves, version changes, and cascades, offline
-gro task src/tasks/gitops_release.task.ts            # preview a release step: the rewrites it would commit and the wave to publish
 ```
 
 These read each repo's working tree exactly as it sits on disk — no branch
@@ -163,6 +165,7 @@ and the publishing is yours: `gro publish` in each repo, inside one npm 2FA
 window. The tool steps between waves:
 
 ```bash
+gro task src/tasks/gitops_release.task.ts                  # preview the step: fetches, then shows the rewrites it would commit and the wave to publish
 gro task src/tasks/gitops_release.task.ts --wetrun         # rewrite released dependencies' dependents, name the wave to publish
 # publish the wave it names
 gro task src/tasks/gitops_release.task.ts --wetrun --wait  # wait out the registry, then the same for the next wave

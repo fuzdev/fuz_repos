@@ -1,14 +1,13 @@
 //! Git LFS pointers among the objects a push would send, read with git
 //! alone.
 //!
-//! The tool never runs hooks (the `git` module says why), and pushes with
-//! `git send-pack`, which runs no `pre-push` either, so Git LFS's upload of
-//! the objects its pointers name never runs: a host that checks them
-//! (GitHub's `GH008`) refuses the push, and one that doesn't takes refs
-//! naming objects its LFS store lacks. So a branch whose push would add a
-//! pointer is held (`BranchHold::LfsObjects`) until the user uploads them
-//! (`git lfs push origin <branch>`) and says so (`repos push
-//! --lfs-uploaded`).
+//! The tool never runs hooks (`fuz_git`'s `runner` module says why), and
+//! pushes with `git send-pack`, which runs no `pre-push` either, so Git LFS's
+//! upload of the objects its pointers name never runs: a host that checks them
+//! (GitHub's `GH008`) refuses the push, and one that doesn't takes refs naming
+//! objects its LFS store lacks. So a branch whose push would add a pointer is
+//! held (`BranchHold::LfsObjects`) until the user uploads them (`git lfs push
+//! origin <branch>`) and says so (`repos push --lfs-uploaded`).
 //!
 //! What's a pointer is read from the objects themselves, never from
 //! `.gitattributes`, which is the repo's content and may be absent or say

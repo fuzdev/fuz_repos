@@ -11,9 +11,10 @@
 //! stopped or whose push didn't land, no upstream, a remote branch in the
 //! way, detached, unread, or a push that failed), as `git push` exits on a
 //! rejected ref; `2` when the caller must change something — usage, a
-//! missing or invalid registry, git missing or too old, an unknown target,
-//! and under `push` the cwd in no entry's checkout, a third-party or pinned
-//! target, or `--new-branch` in an agent's shell.
+//! missing or invalid registry, a `--root` that isn't a directory or a refused
+//! root, git missing or too old, an unknown target, and under `push` the cwd
+//! in no entry's checkout, a third-party or pinned target, or `--new-branch`
+//! in an agent's shell.
 //!
 //! A fatal error prints `error: …` and `hint: …` on stderr; under `--json`
 //! it also prints one `ErrorReport` document on stdout, in place of the

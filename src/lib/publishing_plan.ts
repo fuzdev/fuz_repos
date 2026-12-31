@@ -156,7 +156,10 @@ export interface PublishingPlan {
 	 */
 	never_published: Array<string>;
 	warnings: Array<string>;
-	/** Informational sentences, not warnings: excluded non-npm repos, dev dependency cycles. */
+	/**
+	 * Informational sentences, not warnings: excluded non-npm repos, dev dependency cycles, and
+	 * exact pins the release leaves at another version.
+	 */
 	info: Array<string>;
 	/**
 	 * Packages with nothing to publish: no changesets and no version change, private ones included.
@@ -189,10 +192,10 @@ export interface GeneratePlanOptions {
  * `PublishingPlan.info`.
  *
  * A package's version after the release is its predicted one when it publishes
- * and its current one otherwise, so a dependent whose range trails a
- * dependency's current version gets that rewrite too, along with the bump it
- * implies. No range on a private or never-published package moves, though
- * its own ranges do.
+ * and its current one otherwise, so a dependent whose range, unless it's an
+ * exact pin, trails a dependency's current version gets that rewrite too, along
+ * with the bump it implies. No range on a private or never-published package
+ * moves, though its own ranges do.
  *
  * Cycles, changesets that can't be read, and a package to bump whose version isn't `x.y.z` go in
  * `PublishingPlan.errors`.

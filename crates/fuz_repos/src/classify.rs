@@ -833,9 +833,9 @@ impl Holds<'_, '_> {
     /// the probe didn't find, or an unlisted git dir a session works through
     /// — holds every action; and a push URL other than the registry's holds
     /// a push, and a rebase, which ends in one, as do Git LFS pointers among
-    /// what it would send, or a range too large to read for them. A pin
-    /// names the hold before anything else, since clearing the rest never
-    /// releases it; Git LFS's after everything else, since `repos push
+    /// what it would send, or objects too many, or too slow, to read for them.
+    /// A pin names the hold before anything else, since clearing the rest
+    /// never releases it; Git LFS's after everything else, since `repos push
     /// --lfs-uploaded` lifts it, and only it; otherwise the most specific
     /// reason names it.
     fn of(&self, action: SyncAction) -> Option<BranchHold> {

@@ -46,7 +46,7 @@
 //!   `reference-transaction` hook — the user's template's, copied into the
 //!   new repo as any clone copies it — never runs during the clone.
 //!   Filter drivers the user's config defines are theirs, and run as in any
-//!   checkout (the `git` module doc).
+//!   checkout (`fuz_git`'s `runner` module doc).
 //!
 //! **Nothing half-made lands at the entry's path.** Git clones into a temp
 //! dir beside it, `<root>/.<dir>.repos-clone-<pid>-<nonce>` (`temp_dir`):

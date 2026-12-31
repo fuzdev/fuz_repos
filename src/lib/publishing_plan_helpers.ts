@@ -35,8 +35,8 @@ const to_section_dependencies = (
 /**
  * The updates one package's dependency ranges need so each names its
  * dependency's version after the release. A range already naming it, or staged
- * ahead of it, needs none (`needs_update`). `DependencyUpdate.breaking` says when
- * one is breaking.
+ * ahead of it, needs none, and an exact pin never moves (`needs_update`).
+ * `DependencyUpdate.breaking` says when one is breaking.
  *
  * @param repo - the dependent package
  * @param targets - package versions after the release, by name: the predicted one when it

@@ -45,14 +45,16 @@ const to_json_indent = (content: string): string => /^([ \t]+)\S/m.exec(content)
  * that is both a peer and a dev dependency moves in one commit. A range that `needs_update` leaves
  * alone stays, and when all of them do, nothing is written.
  *
- * When the lockfile update fails, `package.json` is restored. Any other failure leaves what was
- * already written, some of it maybe staged.
+ * When the lockfile update fails, `package.json` is restored. When something else changes
+ * `package.json` during that update, it's left as it is, and the auto-changeset is written beside
+ * it, unstaged. Any other failure leaves what was already written, some of it maybe staged.
  *
  * @param repo - the dependent
  * @param updates - must all name `repo` as the dependent, which isn't checked; with none, nothing
  * happens
- * @throws Error if a file, npm, or git operation fails, or if no range moves under
- * `UpdatePackageJsonOptions.changeset`, since the dependent would republish without its changeset
+ * @throws Error if a file, npm, or git operation fails, if `package.json` changes during the
+ * lockfile update, or if no range moves under `UpdatePackageJsonOptions.changeset`, since the
+ * dependent would republish without its changeset
  */
 export const update_package_json = async (
 	repo: LocalRepo,
@@ -101,13 +103,17 @@ export const update_package_json = async (
 	}
 
 	// Write updated package.json
-	const write_result = await fs_ops.writeFile({
-		path: package_json_path,
-		content: JSON.stringify(package_json, null, to_json_indent(content_result.value)) + '\n'
-	});
+	const content = JSON.stringify(package_json, null, to_json_indent(content_result.value)) + '\n';
+	const write_result = await fs_ops.writeFile({ path: package_json_path, content });
 	if (!write_result.ok) {
 		throw new Error(`Failed to write package.json: ${write_result.message}`);
 	}
+
+	const write_changeset = async (): Promise<string | null> => {
+		const dependency_updates = changeset ? to_dependency_version_changes(updates) : [];
+		if (dependency_updates.length === 0) return null;
+		return write_dependency_updates_changeset(repo, dependency_updates, { log, fs_ops });
+	};
 
 	const staged: Array<string> = [];
 
@@ -119,6 +125,19 @@ export const update_package_json = async (
 	}
 	if (lockfile_before.ok) {
 		const lockfile_result = await npm_ops.update_lockfile({ cwd: repo.repo_dir });
+		// npm took a while and doesn't write package.json itself, so a difference is someone's edit
+		const package_json_after = await fs_ops.readFile({ path: package_json_path });
+		if (!package_json_after.ok || package_json_after.value !== content) {
+			// with its changeset on disk, committing what's there doesn't drop the republish
+			await write_changeset();
+			throw new Error(
+				'package.json was changed by something else during the rewrite, so nothing was committed ' +
+					"and it's left as it is" +
+					(lockfile_result.ok
+						? ''
+						: ` (package-lock.json failed to update too: ${lockfile_result.message})`)
+			);
+		}
 		if (!lockfile_result.ok) {
 			const restored = await fs_ops.writeFile({
 				path: package_json_path,
@@ -145,21 +164,14 @@ export const update_package_json = async (
 		}
 	}
 
-	if (changeset) {
-		const dependency_updates = to_dependency_version_changes(updates);
-		if (dependency_updates.length > 0) {
-			const changeset_path = await write_dependency_updates_changeset(repo, dependency_updates, {
-				log,
-				fs_ops
-			});
-
-			// Add changeset to git
-			const add_result = await git_ops.add({ files: changeset_path, cwd: repo.repo_dir });
-			if (!add_result.ok) {
-				throw new Error(`Failed to stage changeset: ${add_result.message}`);
-			}
-			staged.push(changeset_path);
+	const changeset_path = await write_changeset();
+	if (changeset_path !== null) {
+		// Add changeset to git
+		const add_result = await git_ops.add({ files: changeset_path, cwd: repo.repo_dir });
+		if (!add_result.ok) {
+			throw new Error(`Failed to stage changeset: ${add_result.message}`);
 		}
+		staged.push(changeset_path);
 	}
 
 	// Commit the changes (package.json, the lockfile when it moved, and the changeset)

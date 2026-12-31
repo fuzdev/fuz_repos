@@ -866,6 +866,34 @@ describe('update_package_json lockfile', () => {
 		assert.deepEqual(git_ops.committed_files, [['package.json']]);
 	});
 
+	for (const updated of [true, false]) {
+		test(`package.json edited while the lockfile update ${updated ? 'succeeds' : 'fails'} is kept, with its changeset`, async () => {
+			const { repo, fs_ops, package_json_path, git_ops, updates } = setup('old');
+			const written: Array<string> = [];
+			const { writeFile } = fs_ops;
+			fs_ops.writeFile = async (options) => {
+				written.push(options.path);
+				return writeFile(options);
+			};
+			const npm_ops = create_mock_npm_ops({
+				update_lockfile: async () => {
+					fs_ops.set(package_json_path, 'edited');
+					return updated ? { ok: true } : { ok: false, message: 'npm error code ETARGET' };
+				}
+			});
+			await assert_rejects(
+				() => update_package_json(repo, updates, { changeset: true, git_ops, fs_ops, npm_ops }),
+				updated ? /it's left as it is$/ : /it's left as it is \(.*npm error code ETARGET\)$/
+			);
+			assert.strictEqual(fs_ops.get(package_json_path), 'edited');
+			assert.strictEqual(written.length, 2);
+			assert.strictEqual(written[0], package_json_path);
+			assert.include(written[1], '/.changeset/');
+			assert.deepEqual(git_ops.added_files, []);
+			assert.deepEqual(git_ops.commits, []);
+		});
+	}
+
 	test('a failed lockfile update restores package.json and commits nothing', async () => {
 		const { repo, fs_ops, package_json_path, original, git_ops, updates } = setup('old');
 		const npm_ops = create_mock_npm_ops({

@@ -5,6 +5,7 @@ import { meta } from '@fuzdev/fuz_schema/meta.ts';
 import { map_concurrent } from '@fuzdev/fuz_util/async.ts';
 import { format_error_detail } from '@fuzdev/gro/error_detail.ts';
 import type { SpawnProgram } from '@fuzdev/gro/spawn.ts';
+import type { Result } from '@fuzdev/fuz_util/result.ts';
 import { posix_relative } from '@fuzdev/fuz_util/path.ts';
 import { st } from '@fuzdev/fuz_util/print.ts';
 
@@ -33,7 +34,11 @@ import {
 import { generate_publishing_plan, type PublishingPlan } from './publishing_plan.ts';
 import { format_waves, to_dependency_type_label } from './publishing_plan_logging.ts';
 import { check_release_readiness } from './repo_readiness.ts';
-import { to_repos_command } from './repos_status_load.ts';
+import {
+	load_repos_status,
+	to_repos_command,
+	type ReposStatusLoadFailure
+} from './repos_status_load.ts';
 import { to_release_state, type ReleaseState } from './release_state.ts';
 import { update_package_json } from './dependency_updater.ts';
 import { to_updated_range } from './version_utils.ts';
@@ -115,6 +120,7 @@ export const create_gitops_release_task = (
 		const repos_ops = create_repos_operations(repos);
 		await run_gitops_release(task_args, log, {
 			load_repos: (options) => get_registry_ready({ repos_ops, fs_paths }, options),
+			load_status: (options) => load_repos_status({ ...options, repos_ops }),
 			changeset_ops: create_changeset_operations(fs_paths),
 			npm_ops: create_npm_operations({ npm, fs_paths }),
 			git_ops: create_git_operations({ git, fs_paths }),
@@ -134,6 +140,11 @@ export interface GitopsReleaseDeps {
 	load_repos: (
 		options: LoadRegistryReposOptions
 	) => Promise<{ local_repos: Array<LocalRepo>; report: ReposStatusReport }>;
+	/** Reads the state of the repos of `keys` as they sit now, without a fetch. */
+	load_status: (options: {
+		keys: Array<string>;
+		registry?: string;
+	}) => Promise<Result<{ report: ReposStatusReport }, ReposStatusLoadFailure>>;
 	changeset_ops: ChangesetOperations;
 	npm_ops: NpmOperations;
 	git_ops: GitOperations;
@@ -196,7 +207,7 @@ export const run_gitops_release = async (
 		if (reasons && reasons.length > 0) not_ready.set(repo.package_json.name, reasons);
 	}
 
-	const state = to_release_state({
+	let state = to_release_state({
 		plan,
 		repos: npm_repos,
 		not_ready,
@@ -226,6 +237,7 @@ export const run_gitops_release = async (
 	// rewrites: the dependents of released dependencies
 	const rewritten: Array<string> = [];
 	const rewrite_failures: Array<string> = [];
+	const held_late: ReleaseState['rewrites_held'] = [];
 	if (state.rewrites.length > 0) {
 		log.info(
 			st(
@@ -253,6 +265,12 @@ export const run_gitops_release = async (
 			const repo = repo_by_name.get(rewrite.name);
 			if (!repo) continue;
 			try {
+				// the first read may be minutes old, and the commit takes these files as they sit
+				const reasons = await check_ready_now(repo.entry.key, { registry, repos_command }, deps);
+				if (reasons.length > 0) {
+					held_late.push({ name: rewrite.name, reasons, updates: rewrite.updates });
+					continue;
+				}
 				await update_package_json(repo, rewrite.updates, {
 					strategy: range_strategy,
 					changeset: rewrite.changeset,
@@ -269,6 +287,24 @@ export const run_gitops_release = async (
 			}
 		}
 		log.info('');
+	}
+	if (held_late.length > 0) {
+		// a repo that stopped being ready holds the publish of its dependents too
+		for (const { name, reasons } of held_late) not_ready.set(name, reasons);
+		const { publish_now, publish_held } = to_release_state({
+			plan,
+			repos: npm_repos,
+			not_ready,
+			held_all: readiness.global
+		});
+		const late = new Set(held_late.map((h) => h.name));
+		state = {
+			...state,
+			rewrites: state.rewrites.filter((r) => !late.has(r.name)),
+			rewrites_held: [...state.rewrites_held, ...held_late],
+			publish_now,
+			publish_held
+		};
 	}
 	for (const held of state.rewrites_held) {
 		log.warn(
@@ -340,7 +376,7 @@ export const run_gitops_release = async (
 
 	if (rewrite_failures.length > 0) {
 		throw new TaskError(
-			`${rewrite_failures.length} rewrite(s) failed, the rest were committed:\n  ${rewrite_failures.join('\n  ')}`
+			`${rewrite_failures.length} rewrite(s) failed, the rest were committed or held:\n  ${rewrite_failures.join('\n  ')}`
 		);
 	}
 	return { plan, state, rewritten };
@@ -392,6 +428,27 @@ const observe = async (
 		registry: visible
 	});
 	return { npm_repos, report, plan };
+};
+
+/**
+ * What keeps the repo keyed `key` from being rewritten as it sits now, empty when nothing does.
+ * It doesn't fetch, since the step has.
+ *
+ * @throws Error if the state can't be read
+ */
+const check_ready_now = async (
+	key: string,
+	{ registry, repos_command }: { registry: string | undefined; repos_command: string },
+	deps: Pick<GitopsReleaseDeps, 'load_status'>
+): Promise<Array<string>> => {
+	const loaded = await deps.load_status({ keys: [key], registry });
+	if (!loaded.ok) throw new Error(`Failed to read its state again: ${loaded.message}`);
+	const { global, by_key } = check_release_readiness({
+		report: { ...loaded.report, fetched: true },
+		keys: [key],
+		repos_command
+	});
+	return [...global, ...(by_key.get(key) ?? [])];
 };
 
 /** Waits for every version awaiting the registry, together, logging the ones that never show. */

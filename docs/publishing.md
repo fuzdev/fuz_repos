@@ -246,6 +246,10 @@ reads each npm repo's state from the fetch and holds a repo unless it's ready:
 - nothing `repos status` leaves to a person (`needs_human`: origin drift, a
   branch with no upstream, …)
 
+With `--wetrun` the step reads a dependent's state again, without fetching, just
+before it rewrites it, and holds it, with its dependents' publishes, if it's no
+longer ready.
+
 The plan reads every repo as it sits, so one that isn't ready may hide a
 changeset, and what it says of its package can't be trusted. Its dependents
 are held with it: their rewrites to its version, and the publish of every

@@ -211,10 +211,10 @@ changeset that couldn't be read or predicted, a package to bump whose version
 isn't `x.y.z` — so the step writes nothing.
 Each error is listed; fix them and step again.
 
-### "… rewrite(s) failed, the rest were committed"
+### "… rewrite(s) failed, the rest were committed or held"
 
 A dependent's `package.json` rewrite failed (each line names it); the others
-committed, and the failed one isn't named to publish. It may hold a written
+committed or were held, and the failed one isn't named to publish. It may hold a written
 `package.json` and a staged changeset — check its `git status` and commit or
 restore them, then step again: the step reads the state afresh and redoes any
 rewrite still due.
@@ -222,6 +222,14 @@ rewrite still due.
 A republishing dependent whose `package.json` already names the new version
 fails here too: it changed after the step read it, and skipping its rewrite
 would drop its auto-changeset.
+
+"package.json was changed by something else during the rewrite" means an edit
+landed while npm updated the lockfile. Nothing was committed. The file is as the
+edit left it, `package-lock.json` may be rewritten, and a republishing
+dependent's auto-changeset is on disk. If the new ranges are still in
+`package.json`, bring the lockfile in line and commit all three; without the
+changeset the package wouldn't republish. Otherwise restore the lockfile, delete
+the changeset, commit the edit, and step again.
 
 ### `E401`, `ENEEDAUTH`, or `EOTP` from `gro publish`
 

@@ -139,6 +139,10 @@ const create_world = (
 				)
 			};
 		},
+		load_status: async ({ keys }) => ({
+			ok: true,
+			report: create_mock_repos_report(keys.map((key) => to_local_repo(key).entry))
+		}),
 		changeset_ops,
 		npm_ops: {
 			view_version: async ({ pkg, version }) => ({
@@ -424,6 +428,113 @@ describe('run_gitops_release', () => {
 		);
 		assert.include(step.state.rewrites_held[0]!.reasons[0], 'uncommitted changes');
 		assert.deepEqual(step.state.publish_now, []);
+	});
+
+	/** Makes `name` dirty as soon as the step has read the repos. */
+	const dirty_after_first_read = (world: ReturnType<typeof create_world>, name: string): void => {
+		const { load_repos } = world.deps;
+		world.deps.load_repos = async (options) => {
+			const loaded = await load_repos(options);
+			world.entries.set(
+				name,
+				entry_with(name, {
+					checkout: { uncommitted: { staged: 0, unstaged: 1, untracked: 0, conflicted: 0 } },
+					at_rest: { ...AT_REST, clean: false }
+				})
+			);
+			return loaded;
+		};
+	};
+
+	test('a dependent that stops being ready after the first read is held', async () => {
+		const world = create_cascade();
+		await world.step();
+		world.publish('core');
+		const before = world.files.get('/test/ui/package.json');
+		dirty_after_first_read(world, 'ui');
+
+		const log = create_stream_log();
+		const step = await run_gitops_release(
+			s.parse_or_throw(GitopsReleaseTaskArgs, { wetrun: true }),
+			log,
+			world.deps
+		);
+
+		assert.deepEqual(step.rewritten, ['docs']);
+		assert.deepEqual(
+			step.state.rewrites_held.map((h) => h.name),
+			['ui']
+		);
+		assert.deepEqual(step.state.publish_now, []);
+		assert.strictEqual(world.files.get('/test/ui/package.json'), before);
+		assert.isFalse(world.commits.some((c) => c.cwd === '/test/ui'));
+		const lines = log.lines.join('\n');
+		assert.include(lines, "held rewrite of ui's ranges:\n    uncommitted changes (1 unstaged)");
+		assert.notInclude(lines, 'cd ../ui && gro publish');
+	});
+
+	test('a dependent held after the first read holds the publish of its own dependents', async () => {
+		const world = create_world(
+			[
+				{ name: 'core', version: '0.2.0' },
+				{ name: 'x', version: '0.1.0', devDependencies: { core: '^0.1.0' } },
+				{ name: 'y', version: '0.1.0', dependencies: { x: '^0.1.0' } },
+				{ name: 'z', version: '0.1.0' }
+			],
+			{ y: 'patch', z: 'patch' }
+		);
+		dirty_after_first_read(world, 'x');
+
+		const step = await world.step();
+
+		assert.deepEqual(step.rewritten, []);
+		assert.deepEqual(step.state.publish_now, ['z']);
+		assert.deepEqual(
+			step.state.publish_held.map((h) => h.name),
+			['y']
+		);
+	});
+
+	test('reads a dependent again by its registry key, in the registry of the step', async () => {
+		const world = create_world([
+			{ name: 'core', version: '0.2.0' },
+			{ name: 'docs', version: '0.1.0', devDependencies: { core: '^0.1.0' } }
+		]);
+		world.entries.set('docs', create_mock_repos_entry({ key: 'docs.key' }));
+		const asked: Array<unknown> = [];
+		world.deps.load_status = async (options) => {
+			asked.push(options);
+			return {
+				ok: true,
+				report: create_mock_repos_report([create_mock_repos_entry({ key: 'docs.key' })])
+			};
+		};
+
+		const step = await world.step({ registry: '/other/repos.toml' });
+
+		assert.deepEqual(step.rewritten, ['docs']);
+		assert.deepEqual(asked, [{ keys: ['docs.key'], registry: '/other/repos.toml' }]);
+	});
+
+	test("a dependent whose state can't be read again fails, and the others still move", async () => {
+		const world = create_cascade();
+		await world.step();
+		world.publish('core');
+		const { load_status } = world.deps;
+		world.deps.load_status = async (options) =>
+			options.keys.includes('ui')
+				? { ok: false, message: 'repos was killed' }
+				: load_status(options);
+
+		await assert_rejects(
+			() => world.step(),
+			/ui: Failed to read its state again: repos was killed/
+		);
+
+		assert.deepEqual(
+			world.commits.map((c) => c.cwd),
+			['/test/docs']
+		);
 	});
 
 	test('a first publish still propagating holds its dependents until it shows', async () => {
